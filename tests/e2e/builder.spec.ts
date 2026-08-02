@@ -16,4 +16,6 @@ test("builds and persists a team", async ({ page }) => {
   await expect(page.getByText("Recommended teammate").first()).toBeVisible();
   await page.reload();
   await expect(page.locator(".slot:not(.empty)")).toHaveCount(6);
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await expect(page.locator(".slot:not(.empty)")).toHaveCount(0);
 });

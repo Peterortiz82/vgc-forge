@@ -155,9 +155,18 @@ export default function Builder() {
                     or removed.
                   </p>
                 </div>
-                <span className="tiny-label">
-                  {store.slots.length} / 6 filled
-                </span>
+                <div className="inline-actions">
+                  <span className="tiny-label">
+                    {store.slots.length} / 6 filled
+                  </span>
+                  <button
+                    className="button-ghost"
+                    disabled={!store.slots.length}
+                    onClick={() => store.clearAllPokemon()}
+                  >
+                    <Trash2 size={14} /> Clear all
+                  </button>
+                </div>
               </div>
               <div className="slots-grid">
                 {Array.from({ length: 6 }).map((_, index) => (

@@ -31,6 +31,7 @@ type Store = {
   setPreferences: (preferences: Partial<Preferences>) => void;
   addPokemon: (profile: PokemonProfile, set: CompetitiveSet) => void;
   removePokemon: (index: number) => void;
+  clearAllPokemon: () => void;
   toggleLock: (index: number) => void;
   generate: () => void;
   another: () => void;
@@ -103,6 +104,11 @@ export const useTeamStore = create<Store>()(
           slots: state.slots.filter((_, position) => position !== index),
           analysis: undefined,
         })),
+      clearAllPokemon: () =>
+        set({
+          slots: [],
+          analysis: undefined,
+        }),
       toggleLock: (index) =>
         set((state) => ({
           slots: state.slots.map((slot, position) =>
