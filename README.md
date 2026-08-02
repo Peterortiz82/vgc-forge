@@ -8,7 +8,7 @@ The `/builder` route is the primary responsive experience. Add a screenshot here
 
 ## Features
 
-- Local searchable Pokémon picker with sprites, type indicators, duplicate prevention, and locked favorites.
+- PokéAPI-backed searchable Pokémon picker with canonical type/base-stat details, sprites, duplicate prevention, and locked favorites.
 - Deterministic greedy recommendation engine with role, type, speed, style, partner evidence, redundancy, shared-weakness, and item-clause scoring.
 - Explainable recommendation reasons and cautions for every generated teammate.
 - Full sample sets: item, ability, Tera type, nature, EVs, IVs, and four moves.
@@ -48,7 +48,7 @@ pnpm check           # format, lint, typecheck, tests, build
 
 Format configuration lives in `src/data/formats`. The checked-in normalized fallback snapshot is represented by the typed seed profiles, set templates, and evidence in `src/data/seed.ts`, with a stable pointer at `src/data/snapshots/current.json`. `scripts/sync-vgc-data.ts` is an isolated adapter boundary. It validates and writes a non-empty snapshot while preserving the app’s offline functionality; upstream usage synchronization is intentionally not required to run the MVP.
 
-The fallback is labeled **Gen 9 VGC Sandbox — MVP Dataset** in the UI. It contains 25 competitively plausible sample profiles and 25 complete sample sets, but it does not claim to represent current tournament usage. The public sprite source is PokeAPI’s GitHub sprite repository.
+The Pokémon catalog is loaded through the app’s cached PokeAPI proxy. Details are fetched on selection and normalized into the domain profile used by analysis and generation. PokeAPI provides canonical Pokémon metadata, not VGC usage, teammate evidence, or regulation-specific competitive sets, so the app retains a clearly labeled offline competitive fallback for those fields. The public sprite source is PokeAPI’s official artwork.
 
 ## Recommendation scoring
 
