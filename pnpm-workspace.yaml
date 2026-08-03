@@ -1,6 +1,8 @@
 allowBuilds:
+  better-sqlite3: false
   esbuild: true
   sharp: true
+  sqlite3: false
   unrs-resolver: true
 overrides:
   postcss: 8.5.18

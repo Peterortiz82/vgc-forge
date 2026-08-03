@@ -12,19 +12,50 @@ import {
   Trash2,
   Unlock,
 } from "lucide-react";
-import { activeFormat } from "@/data/formats";
+import {
+  activeFormat,
+  formatById,
+  formats,
+  supportsLocalGeneration,
+} from "@/data/formats";
 import { profiles, profileById } from "@/data/seed";
 import { exportTeam } from "@/lib/export/showdown";
 import { validateTeam } from "@/lib/validation/validate-team";
 import { useTeamStore } from "@/store/team-store";
+import { fetchLivePokemon, PokeApiListEntry } from "@/lib/pokemon/pokeapi";
 import {
-  fetchLivePokemon,
-  fetchLivePokemonList,
-  PokeApiListEntry,
-} from "@/lib/pokemon/pokeapi";
+  CompetitiveSet,
+  Preferences as BuildPreferences,
+  PokemonProfile,
+  TeamSlot,
+  VgcFormat,
+} from "@/types/domain";
+
+type CatalogEntry = PokeApiListEntry & {
+  displayName?: string;
+  types?: string[];
+  spriteUrl?: string;
+};
+type ReadyDataset = {
+  id: string;
+  format: VgcFormat;
+  month: string;
+  ratingCutoff: number;
+  sampleSize: number;
+  status: "ready";
+  importedAt: string;
+};
+type GenerationSummary = {
+  archetype: string;
+  confidence: { score: number; label: string };
+  dataSource: { month: string; ratingCutoff: number; sampleSize: number };
+  preferences: BuildPreferences;
+};
 
 const sprite = (id: string, spriteUrl?: string, dexNumber?: number) =>
   spriteUrl ??
+  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNumber ?? profileById[id]?.dexNumber}.png`;
+const fallbackSprite = (id: string, dexNumber?: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNumber ?? profileById[id]?.dexNumber}.png`;
 
 export default function Builder() {
@@ -32,21 +63,78 @@ export default function Builder() {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [liveCatalog, setLiveCatalog] = useState<PokeApiListEntry[]>([]);
+  const [liveCatalog, setLiveCatalog] = useState<CatalogEntry[]>([]);
   const [loadingSpecies, setLoadingSpecies] = useState<string>();
   const [catalogStatus, setCatalogStatus] = useState(
-    "Loading PokéAPI catalog…",
+    "Loading verified Champions roster…",
+  );
+  const [importedFormats, setImportedFormats] = useState<VgcFormat[]>([]);
+  const [readyDatasets, setReadyDatasets] = useState<ReadyDataset[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState<string>();
+  const [generationSummary, setGenerationSummary] =
+    useState<GenerationSummary>();
+  const generationSequence = useRef(0);
+  const lastGeneratedPreferences = useRef<string | undefined>(undefined);
+  const availableFormats = useMemo(
+    () => [
+      ...formats.map(
+        (format) =>
+          importedFormats.find((imported) => imported.id === format.id) ??
+          format,
+      ),
+      ...importedFormats.filter(
+        (option) => !formats.some((format) => format.id === option.id),
+      ),
+    ],
+    [importedFormats],
+  );
+  const format =
+    availableFormats.find((option) => option.id === store.formatId) ??
+    formatById[store.formatId] ??
+    activeFormat;
+  const imported = importedFormats.some((option) => option.id === format.id);
+  const canGenerate = supportsLocalGeneration(format) || imported;
+  const activeDataset = readyDatasets.find(
+    (dataset) => dataset.format.id === format.id,
   );
   const pickerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    fetchLivePokemonList()
-      .then((entries) => {
-        setLiveCatalog(entries);
-        setCatalogStatus(`${entries.length} species from PokéAPI`);
+    fetch("/api/vgc/data-status")
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then(async (payload?: { datasets?: ReadyDataset[] }) => {
+        const datasets = (payload?.datasets ?? []).filter(
+          (dataset) => dataset.status === "ready",
+        );
+        setReadyDatasets(datasets);
+        setImportedFormats(
+          datasets.map((dataset) => ({
+            ...dataset.format,
+            datasetStatus: "ready" as const,
+          })),
+        );
+        const current = datasets.find(
+          (dataset) => dataset.format.id === activeFormat.id,
+        );
+        if (!current) {
+          setCatalogStatus("Verified Champions data is unavailable");
+          return;
+        }
+        const response = await fetch(
+          `/api/vgc/pokemon?format=${encodeURIComponent(current.format.id)}`,
+        );
+        if (!response.ok) throw new Error("Legal roster unavailable");
+        const roster = (await response.json()) as { pokemon: CatalogEntry[] };
+        setLiveCatalog(roster.pokemon);
+        setCatalogStatus(
+          `${roster.pokemon.length} legal species and forms · Champions M-B`,
+        );
       })
-      .catch(() =>
-        setCatalogStatus("PokéAPI unavailable · using offline fallback"),
-      );
+      .catch(() => {
+        setImportedFormats([]);
+        setReadyDatasets([]);
+        setCatalogStatus("Verified Champions data is unavailable");
+      });
   }, []);
   useEffect(() => {
     const closePicker = (event: MouseEvent) => {
@@ -61,8 +149,7 @@ export default function Builder() {
       liveCatalog.length
         ? liveCatalog
             .filter((entry) =>
-              entry.name
-                .replaceAll("-", " ")
+              (entry.displayName ?? entry.name.replaceAll("-", " "))
                 .toLowerCase()
                 .includes(query.toLowerCase()),
             )
@@ -76,10 +163,13 @@ export default function Builder() {
               name: profile.speciesId,
               url: "",
               dexNumber: profile.dexNumber,
+              displayName: profile.displayName,
+              types: profile.types.filter(Boolean) as string[],
+              spriteUrl: profile.spriteUrl,
             })),
     [liveCatalog, query],
   );
-  const issues = validateTeam(store.slots, activeFormat);
+  const issues = validateTeam(store.slots, format, store.catalog);
   const ready =
     store.slots.length === 6 &&
     !issues.some((issue) => issue.severity === "error");
@@ -89,26 +179,127 @@ export default function Builder() {
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
-  const addLivePokemon = async (entry: PokeApiListEntry) => {
-    if (chosen.has(entry.name) || store.slots.length >= 5 || loadingSpecies)
+  const addLivePokemon = async (entry: CatalogEntry) => {
+    const maximumFavorites = imported ? 1 : 5;
+    if (
+      chosen.has(entry.name) ||
+      store.slots.length >= maximumFavorites ||
+      loadingSpecies
+    )
       return;
     setLoadingSpecies(entry.name);
     try {
-      const live = await fetchLivePokemon(entry.name);
+      const live = imported
+        ? await fetch(
+            `/api/vgc/pokemon?format=${encodeURIComponent(format.id)}&pokemon=${encodeURIComponent(entry.name)}`,
+          ).then(async (response) => {
+            const payload = (await response.json()) as {
+              error?: string;
+              profile?: PokemonProfile;
+              set?: CompetitiveSet;
+            };
+            if (!response.ok || !payload.profile || !payload.set)
+              throw new Error(payload.error ?? "Competitive set unavailable");
+            return { profile: payload.profile, set: payload.set };
+          })
+        : await fetchLivePokemon(entry.name);
       store.addPokemon(live.profile, live.set);
     } catch {
-      const fallback = profileById[entry.name];
+      const fallback = imported ? undefined : profileById[entry.name];
       if (fallback) {
         const template = store.catalogSets[fallback.setTemplateIds[0]];
         if (template) store.addPokemon(fallback, template);
       }
-      setCatalogStatus("PokéAPI request failed · kept available offline data");
+      setCatalogStatus("Could not load that Pokémon's verified format data");
     } finally {
       setLoadingSpecies(undefined);
       setQuery("");
       setOpen(false);
     }
   };
+  const forge = async () => {
+    const sequence = ++generationSequence.current;
+    const selectedPreferences = { ...store.preferences };
+    const selectedPreferenceKey = JSON.stringify(selectedPreferences);
+    setGenerationError(undefined);
+    if (supportsLocalGeneration(format)) {
+      store.generate();
+      return;
+    }
+    const favorites = store.slots.filter((slot) => slot.origin === "selected");
+    if (favorites.length !== 1) {
+      setGenerationError(
+        "Choose exactly one legal Pokémon as the team anchor, then forge again.",
+      );
+      return;
+    }
+    setGenerating(true);
+    try {
+      const response = await fetch("/api/vgc/teams/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pokemon: favorites[0].speciesId,
+          format: format.id,
+          mode: "balanced",
+          preferences: selectedPreferences,
+        }),
+      });
+      const payload = (await response.json()) as {
+        error?: string;
+        team?: (TeamSlot & { profile: PokemonProfile })[];
+        archetype?: string;
+        confidence?: GenerationSummary["confidence"];
+        dataSource?: GenerationSummary["dataSource"];
+        preferences?: BuildPreferences;
+      };
+      if (!response.ok || !payload.team)
+        throw new Error(payload.error ?? "No legal team could be generated.");
+      if (sequence !== generationSequence.current) return;
+      lastGeneratedPreferences.current = selectedPreferenceKey;
+      store.replaceGenerated(
+        payload.team,
+        payload.team.map((slot) => slot.profile),
+      );
+      if (
+        payload.archetype &&
+        payload.confidence &&
+        payload.dataSource &&
+        payload.preferences
+      )
+        setGenerationSummary({
+          archetype: payload.archetype,
+          confidence: payload.confidence,
+          dataSource: payload.dataSource,
+          preferences: payload.preferences,
+        });
+    } catch (error) {
+      if (sequence !== generationSequence.current) return;
+      setGenerationError(
+        error instanceof Error ? error.message : "Team generation failed.",
+      );
+    } finally {
+      if (sequence === generationSequence.current) setGenerating(false);
+    }
+  };
+  const preferenceKey = JSON.stringify(store.preferences);
+  const forgeRef = useRef<() => Promise<void>>(forge);
+  forgeRef.current = forge;
+  useEffect(() => {
+    if (!imported || store.slots.length !== 6) return;
+    if (lastGeneratedPreferences.current === undefined) {
+      lastGeneratedPreferences.current = preferenceKey;
+      return;
+    }
+    if (lastGeneratedPreferences.current === preferenceKey || generating)
+      return;
+    setGenerationSummary(undefined);
+    const timeout = window.setTimeout(() => void forgeRef.current(), 300);
+    return () => window.clearTimeout(timeout);
+  }, [generating, imported, preferenceKey, store.slots.length]);
+  useEffect(() => {
+    if (store.slots.length !== 6) setGenerationSummary(undefined);
+  }, [store.slots.length]);
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -129,20 +320,23 @@ export default function Builder() {
       <main className="builder-wrap">
         <div className="page-intro">
           <div>
-            <p className="eyebrow">TEAM LAB · {activeFormat.game}</p>
+            <p className="eyebrow">TEAM LAB · {format.game}</p>
             <h1>Build your game plan.</h1>
             <p>
-              Start with one to five favorites. Forge completes the team with
-              explainable, locally generated recommendations.
+              Choose one legal Pokémon. Forge builds and validates a complete
+              tournament team around it.
             </p>
           </div>
-          <span className="status-pill">Offline-ready dataset</span>
+          <span className="status-pill">
+            {activeDataset ? "Verified data ready" : "Data unavailable"}
+          </span>
         </div>
         <div className="announce">
-          The Pokémon catalog and canonical details come from{" "}
-          <strong>PokéAPI v2</strong>. Competitive usage, partners, and VGC set
-          evidence remain labeled fallback data because PokéAPI does not publish
-          them.
+          <strong>{format.name}</strong> uses the official tournament rules,
+          Pokémon Showdown legality validation, and{" "}
+          {activeDataset
+            ? `${activeDataset.sampleSize.toLocaleString()} high-rated best-of-three battles from ${activeDataset.month} at the ${activeDataset.ratingCutoff} cutoff.`
+            : "requires a successful verified database import before generation."}
         </div>
         <div className="workspace-grid">
           <section className="main-column">
@@ -176,10 +370,38 @@ export default function Builder() {
             </section>
             <section className="builder-controls">
               <div className="card card-pad">
+                <div className="section-heading format-heading">
+                  <div>
+                    <h2>Game and tournament format</h2>
+                    <p>{format.rulesetLabel}</p>
+                  </div>
+                </div>
+                <label className="field format-select">
+                  Game / format
+                  <select
+                    aria-label="Game and tournament format"
+                    value={format.id}
+                    onChange={(event) => store.setFormatId(event.target.value)}
+                  >
+                    {availableFormats.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name}
+                        {option.datasetStatus === "ready" ? " — ready" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!canGenerate && (
+                  <div className="format-notice" role="status">
+                    The verified Champions database is not ready. Apply the
+                    migration and run <code>pnpm sync:champions-data</code>;
+                    Forge will not substitute sample data.
+                  </div>
+                )}
                 <div className="section-heading">
                   <div>
                     <h2>Add a favorite</h2>
-                    <p>Search the live PokéAPI species catalog.</p>
+                    <p>Search the regulation&apos;s verified legal roster.</p>
                   </div>
                   <Plus size={17} color="#197b83" />
                 </div>
@@ -214,7 +436,7 @@ export default function Builder() {
                             aria-selected={false}
                             disabled={
                               chosen.has(entry.name) ||
-                              store.slots.length >= 5 ||
+                              store.slots.length >= (imported ? 1 : 5) ||
                               loadingSpecies === entry.name
                             }
                             onClick={() => addLivePokemon(entry)}
@@ -223,25 +445,33 @@ export default function Builder() {
                               className="picker-thumb"
                               src={sprite(
                                 entry.name,
-                                loaded?.spriteUrl,
+                                entry.spriteUrl ?? loaded?.spriteUrl,
                                 loaded?.dexNumber ?? entry.dexNumber,
                               )}
+                              onError={(event) => {
+                                event.currentTarget.src = fallbackSprite(
+                                  entry.name,
+                                  loaded?.dexNumber ?? entry.dexNumber,
+                                );
+                              }}
                               alt=""
                             />
                             <span>
                               <span className="option-name">
-                                {loaded?.displayName ??
+                                {entry.displayName ??
+                                  loaded?.displayName ??
                                   formatLiveName(entry.name)}
                               </span>
                               <span className="option-types">
-                                {loaded?.types.filter(Boolean).join(" / ") ??
-                                  "Canonical details load on select"}{" "}
+                                {entry.types?.filter(Boolean).join(" / ") ??
+                                  loaded?.types.filter(Boolean).join(" / ") ??
+                                  "Format details load on select"}{" "}
                                 ·{" "}
                                 {chosen.has(entry.name)
                                   ? "Already added"
                                   : loadingSpecies === entry.name
                                     ? "Loading…"
-                                    : "PokéAPI catalog"}
+                                    : "Legal in this regulation"}
                               </span>
                             </span>
                           </button>
@@ -253,23 +483,40 @@ export default function Builder() {
                 <div className="generate-row">
                   <button
                     className="primary-button"
-                    disabled={store.slots.length < 1 || store.slots.length > 5}
-                    onClick={() => store.generate()}
+                    disabled={
+                      !canGenerate ||
+                      generating ||
+                      store.slots.length < 1 ||
+                      store.slots.length > 5
+                    }
+                    onClick={forge}
                   >
-                    Forge six Pokémon
+                    {generating
+                      ? "Forging…"
+                      : canGenerate
+                        ? "Forge six Pokémon"
+                        : "Verified data unavailable"}
                   </button>
-                  {store.slots.length === 6 && (
-                    <button
-                      className="secondary-button"
-                      onClick={() => store.another()}
-                    >
-                      Try another team
-                    </button>
-                  )}
                 </div>
+                {generationError && (
+                  <div className="format-notice" role="alert">
+                    {generationError}
+                  </div>
+                )}
               </div>
               <Preferences />
             </section>
+            {generationSummary && (
+              <div className="format-notice generation-summary" role="status">
+                <strong>Current build: {generationSummary.archetype}</strong>
+                <span>
+                  {generationSummary.confidence.label} (
+                  {generationSummary.confidence.score}
+                  %) · {generationSummary.dataSource.month} · recalculates when
+                  preferences change
+                </span>
+              </div>
+            )}
             {store.slots.length === 6 && (
               <section className="card card-pad sets-section">
                 <div className="section-heading">
@@ -360,6 +607,12 @@ function Slot({ index }: { index: number }) {
       <img
         className="slot-art"
         src={sprite(slot.speciesId, profile.spriteUrl, profile.dexNumber)}
+        onError={(event) => {
+          event.currentTarget.src = fallbackSprite(
+            slot.speciesId,
+            profile.dexNumber,
+          );
+        }}
         alt={`${profile.displayName} artwork`}
       />
       <div>
@@ -408,7 +661,10 @@ function Preferences() {
       <div className="section-heading">
         <div>
           <h2>Build preferences</h2>
-          <p>Influence scoring without blocking a team.</p>
+          <p>
+            These settings change backend scoring and regenerate a completed
+            team automatically.
+          </p>
         </div>
       </div>
       <div className="preference-grid">
@@ -492,9 +748,11 @@ function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
         <span>
           Ability<strong>{set.ability}</strong>
         </span>
-        <span>
-          Tera<strong>{set.teraType}</strong>
-        </span>
+        {set.teraType && (
+          <span>
+            Tera<strong>{set.teraType}</strong>
+          </span>
+        )}
         <span>
           Nature<strong>{set.nature}</strong>
         </span>
@@ -507,7 +765,9 @@ function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
         ))}
       </div>
       <div className="set-reason">
-        {slot.breakdown?.reasons[0] ?? set.notes[0]}
+        {slot.recommendationReason ??
+          slot.breakdown?.reasons[0] ??
+          set.notes[0]}
       </div>
       {slot.breakdown?.cautions[0] && (
         <div className="set-reason caution">{slot.breakdown.cautions[0]}</div>

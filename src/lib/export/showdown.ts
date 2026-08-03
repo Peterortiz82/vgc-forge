@@ -26,10 +26,9 @@ export function showdownSet(slot: TeamSlot) {
     `${name} @ ${set.item}`,
     `Ability: ${set.ability}`,
     "Level: 50",
-    `Tera Type: ${set.teraType}`,
-    `EVs: ${formatEvs(set.evs)}`,
-    `${set.nature} Nature`,
   ];
+  if (set.teraType) lines.push(`Tera Type: ${set.teraType}`);
+  lines.push(`EVs: ${formatEvs(set.evs)}`, `${set.nature} Nature`);
   const ivs = Object.entries(set.ivs ?? {})
     .filter(([, v]) => v !== 31)
     .map(([k, v]) => `${v} ${labels[k]}`);

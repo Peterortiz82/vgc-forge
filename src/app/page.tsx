@@ -23,8 +23,8 @@ export default function Home() {
           <em>your favorites.</em>
         </h1>
         <p className="hero-copy">
-          Choose up to five Pokémon and generate compatible teammates, canonical
-          Pokémon details, matchup insights, and an explainable game plan.
+          Choose one Pokémon and generate a complete Champions Regulation M-B
+          team from verified legality and current high-rated battle evidence.
         </p>
         <Link href="/builder" className="primary-button hero-button">
           Start building <ArrowRight size={18} />
@@ -55,8 +55,8 @@ export default function Home() {
         </div>
       </section>
       <p className="landing-note">
-        Unofficial fan-made tool · canonical Pokémon data from PokéAPI v2 ·
-        offline fallback retained
+        Unofficial fan-made tool · official rules · PostgreSQL evidence ·
+        Pokémon Showdown final validation
       </p>
     </main>
   );

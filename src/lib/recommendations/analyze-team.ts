@@ -36,7 +36,12 @@ const essential: { label: string; roles: TeamRole[]; detail: string }[] = [
   },
   {
     label: "Win condition",
-    roles: ["Primary win condition", "Setup"],
+    roles: [
+      "Primary win condition",
+      "Secondary win condition",
+      "Setup",
+      "Setup sweeper",
+    ],
     detail: "A clear path to close games",
   },
 ];

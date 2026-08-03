@@ -44,7 +44,29 @@ export type TeamRole =
   | "Pivoting"
   | "Wide Guard"
   | "Defensive switch"
-  | "Primary win condition";
+  | "Primary win condition"
+  | "Mixed attacker"
+  | "Setup sweeper"
+  | "Choice-item attacker"
+  | "Speed-control support"
+  | "Damage reduction"
+  | "Weather abuser"
+  | "Terrain abuser"
+  | "Recovery support"
+  | "Sleep pressure"
+  | "Taunt"
+  | "Haze"
+  | "Clear Smog"
+  | "Quick Guard"
+  | "Follow Me"
+  | "Rage Powder"
+  | "Helping Hand"
+  | "Coaching"
+  | "Disable"
+  | "Encore"
+  | "Offensive pressure"
+  | "Restricted Pokémon"
+  | "Secondary win condition";
 export type PlaystyleTag =
   "Balance" | "Hyper offense" | "Bulky offense" | "Trick Room" | "Weather";
 export type SpeedMode = "Automatic" | "Fast" | "Trick Room" | "Mixed";
@@ -68,6 +90,14 @@ export type PokemonProfile = {
   speedModes: SpeedMode[];
   setTemplateIds: string[];
   commonPartnerIds: string[];
+  /** Known legal options for the loaded format. Empty means the source did not provide learnset evidence. */
+  legalAbilities?: string[];
+  legalMoves?: string[];
+  restricted?: boolean;
+  mythical?: boolean;
+  baseSpeciesId?: string;
+  battleOnly?: string | string[];
+  requiredItem?: string;
   spriteUrl?: string;
 };
 export type CompetitiveSet = {
@@ -77,7 +107,7 @@ export type CompetitiveSet = {
   formatIds: string[];
   ability: string;
   item: string;
-  teraType: PokemonType;
+  teraType?: PokemonType;
   nature: string;
   evs: StatSpread;
   ivs?: Partial<StatSpread>;
@@ -98,6 +128,11 @@ export type VgcFormat = {
   showdownFormatId?: string;
   sourceLabel?: string;
   restrictedPokemonLimit?: number;
+  mythicalAllowed?: boolean;
+  /** When present, this format's source has supplied a complete species allowlist. */
+  legalSpeciesIds?: string[];
+  /** A format cannot generate a team until a matching competitive snapshot exists. */
+  datasetStatus?: "fallback" | "import-required" | "ready";
   speciesClause: boolean;
   itemClause: boolean;
 };
@@ -128,6 +163,7 @@ export type TeamSlot = {
   locked: boolean;
   customized?: boolean;
   breakdown?: RecommendationBreakdown;
+  recommendationReason?: string;
 };
 export type Preferences = {
   playstyle: "No preference" | PlaystyleTag;

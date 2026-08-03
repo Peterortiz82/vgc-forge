@@ -385,6 +385,40 @@ select:focus-visible {
   gap: 10px;
   margin-top: 15px;
 }
+.format-heading {
+  margin-bottom: 10px;
+}
+.format-select {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.format-select select {
+  margin-top: 6px;
+}
+.format-notice {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #ecd7a8;
+  border-radius: 10px;
+  background: #fff9e9;
+  color: #7c5d19;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.generation-summary {
+  display: grid;
+  gap: 3px;
+  border-color: #b9deda;
+  background: #eef9f7;
+  color: var(--teal-dark);
+}
+.generation-summary span {
+  color: var(--muted);
+}
 .primary-button {
   display: inline-flex;
   align-items: center;

@@ -27,6 +27,8 @@ type Store = {
   catalog: PokemonProfile[];
   catalogSets: Record<string, CompetitiveSet>;
   setHydrated: (value: boolean) => void;
+  setFormatId: (formatId: string) => void;
+  replaceGenerated: (slots: TeamSlot[], profiles?: PokemonProfile[]) => void;
   hydrateCatalog: (profile: PokemonProfile, set: CompetitiveSet) => void;
   setPreferences: (preferences: Partial<Preferences>) => void;
   addPokemon: (profile: PokemonProfile, set: CompetitiveSet) => void;
@@ -59,6 +61,29 @@ export const useTeamStore = create<Store>()(
       ...initial,
       hydrated: false,
       setHydrated: (value) => set({ hydrated: value }),
+      setFormatId: (formatId) =>
+        set(() => ({
+          formatId,
+          slots: [],
+          analysis: undefined,
+        })),
+      replaceGenerated: (slots, newProfiles = []) =>
+        set((state) => {
+          const catalog = [
+            ...state.catalog.filter(
+              (profile) =>
+                !newProfiles.some(
+                  (candidate) => candidate.speciesId === profile.speciesId,
+                ),
+            ),
+            ...newProfiles,
+          ];
+          return {
+            slots,
+            catalog,
+            analysis: analyzeTeam(slots, state.preferences, catalog),
+          };
+        }),
       hydrateCatalog: (profile, template) =>
         set((state) => ({
           catalog: [
@@ -72,6 +97,7 @@ export const useTeamStore = create<Store>()(
       setPreferences: (preferences) =>
         set((state) => ({
           preferences: { ...state.preferences, ...preferences },
+          analysis: state.slots.length === 6 ? undefined : state.analysis,
         })),
       addPokemon: (profile, template) =>
         set((state) => {
@@ -167,9 +193,14 @@ export const useTeamStore = create<Store>()(
     }),
     {
       name: "vgc-forge-builder",
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
-      migrate: (persisted) => persisted as Store,
+      migrate: (persisted) => ({
+        ...(persisted as Store),
+        formatId: activeFormat.id,
+        slots: [],
+        analysis: undefined,
+      }),
       onRehydrateStorage: () => (state) => state?.setHydrated(true),
     },
   ),

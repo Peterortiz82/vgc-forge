@@ -1,80 +1,73 @@
 # VGC Forge
 
-VGC Forge is an unofficial, explainable competitive Pokémon team-building assistant. Choose one to five Pokémon, set a preferred playstyle, and forge a six-Pokémon team with complete sample sets, team-role analysis, shared weaknesses, suggested leads, and Pokémon Showdown export.
+VGC Forge is an unofficial, evidence-backed Pokémon VGC team-building assistant. The production path currently targets **Pokémon Champions VGC 2026 Regulation M-B**. Choose one legal Pokémon and Forge returns a complete six-Pokémon team, coherent sets, role and weakness analysis, and a Showdown export.
 
-## Screenshot
+The generator is deterministic and explainable. It does not claim that any team is unbeatable: legality can be verified, but competitive performance depends on the metagame, play, matchup, and future rules or balance changes.
 
-The `/builder` route is the primary responsive experience. Add a screenshot here after the first product capture.
+## Current data contract
 
-## Features
+- Official rules: [Play! Pokémon VGC Tournament Handbook](https://mcdn.pokemon.com/pokemon-prod/raw/upload/v1/live/static-assets/content-assets/cms2/pdf/play-pokemon/rules/play-pokemon-vgc-tournament-handbook-en.pdf)
+- Current regulation context: [Pokémon Champions Regulation M-B overview](https://www.pokemon.com/us/features/pokemon-champions-regulation-m-b-double-battles-overview)
+- Executable legality mirror: Pokémon Showdown's `[Gen 9 Champions] VGC 2026 Reg M-B` validator
+- Competitive evidence: Smogon July 2026 high-rated Regulation M-B best-of-three chaos data (1760 cutoff, 200,850 battles)
+- Storage: PostgreSQL through Drizzle ORM
 
-- PokéAPI-backed searchable Pokémon picker with canonical type/base-stat details, sprites, duplicate prevention, and locked favorites.
-- Deterministic greedy recommendation engine with role, type, speed, style, partner evidence, redundancy, shared-weakness, and item-clause scoring.
-- Explainable recommendation reasons and cautions for every generated teammate.
-- Full sample sets: item, ability, Tera type, nature, EVs, IVs, and four moves.
-- Role checklist, type-based weakness matrix, speed picture, game-plan summary, and up to three suggested leads.
-- Set editor for item, Tera type, nature, and preserved customization state.
-- Copyable Pokémon Showdown export with validation blocking errors.
-- Versioned Zustand persistence so the current team survives refreshes without an account or database.
+The importer hashes and records every upstream source. It derives the regulation's legal roster and learnsets from the exact Showdown format, imports usage and teammate evidence transactionally, and preserves existing ready data if a network request or import fails.
 
 ## Local setup
 
-Requires Node.js 24 LTS (or Node 22 LTS) and pnpm 11+. Then:
+Requires Node.js 22–25, pnpm 11+, and PostgreSQL.
 
 ```bash
 pnpm install
+cp .env.example .env.local
+createdb vgc_forge
+pnpm db:migrate
+pnpm sync:champions-data
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+The default local connection in `.env.example` is `postgresql:///vgc_forge`. Open [http://localhost:3000](http://localhost:3000).
 
 ## Commands
 
 ```bash
-pnpm dev             # development server
-pnpm build           # production build
-pnpm start           # production server
-pnpm lint            # ESLint
-pnpm typecheck       # strict TypeScript check
-pnpm test            # Vitest unit tests
-pnpm test:e2e        # Playwright primary browser flow
-pnpm format          # Prettier write
-pnpm format:check    # Prettier check
-pnpm sync:vgc-data   # validate the isolated checked-in snapshot adapter
-pnpm check           # format, lint, typecheck, tests, build
+pnpm dev                    # development server
+pnpm check                  # format, lint, types, unit tests, production build
+pnpm test                   # Vitest unit tests
+pnpm test:e2e               # Playwright builder flow
+pnpm db:generate            # generate a migration from schema changes
+pnpm db:migrate             # apply database migrations
+pnpm sync:champions-data    # verify and import the current Champions dataset
+pnpm sync:vgc-data -- ...   # isolated legacy/file snapshot adapter
 ```
 
-## Data architecture
+The literal `/path/to/chaos.json`, `FORMAT`, and `YYYY-MM` values shown by many command examples are placeholders. For the current application, use `pnpm sync:champions-data`; it already owns the exact verified URLs, format ID, month, and rating cutoff.
 
-Format configuration lives in `src/data/formats`. The checked-in normalized fallback snapshot is represented by the typed seed profiles, set templates, and evidence in `src/data/seed.ts`, with a stable pointer at `src/data/snapshots/current.json`. `scripts/sync-vgc-data.ts` is an isolated adapter boundary. It validates and writes a non-empty snapshot while preserving the app’s offline functionality; upstream usage synchronization is intentionally not required to run the MVP.
+## Architecture
 
-The Pokémon catalog is loaded through the app’s cached PokeAPI proxy. Details are fetched on selection and normalized into the domain profile used by analysis and generation. PokeAPI provides canonical Pokémon metadata, not VGC usage, teammate evidence, or regulation-specific competitive sets, so the app retains a clearly labeled offline competitive fallback for those fields. The public sprite source is PokeAPI’s official artwork.
+- `src/db` and `drizzle/` define the normalized PostgreSQL model and migration.
+- `scripts/sync-champions-data.ts` is the production Champions source adapter.
+- `src/lib/competitive` normalizes evidence and builds a request snapshot.
+- `src/lib/recommendations` owns scoring and deterministic beam search.
+- `src/lib/validation` performs structural checks and mandatory final Pokémon Showdown validation.
+- `src/app/api/vgc/pokemon` exposes the selected format's legal roster and sets.
+- `src/app/api/vgc/teams/generate` generates only from a ready matching dataset.
 
-## Recommendation scoring
+The checked-in sandbox remains available to unit tests and offline development, but it is not exposed as tournament data and is never substituted when the Champions database is unavailable.
 
-The generator recalculates the team after each greedy addition. Scores are centralized in `src/lib/recommendations/weights.ts` and consider role coverage, defensive synergy through the type chart, offensive coverage, playstyle, speed mode, common-partner evidence, useful resistances, redundancy, shared weaknesses, strategy conflicts, and item conflicts. Popularity is evidence rather than a complete recommendation. Ties use stable dex ordering and the alternative action advances a deterministic seed.
+## Recommendation model
 
-## Confidence labels
+Candidate scoring combines conditional teammate lift, missing-role coverage, metagame coverage, defensive and offensive complementarity, coherent-set confidence, and speed control. Beam search evaluates the full six, penalizes shared weaknesses and unsupported strategies, enforces Item and Species Clauses, and accepts a final candidate only after the exact Showdown format validator passes.
 
-The included sets are labeled `sample`. If a future normalized data sync provides source-backed evidence, templates can use `low`, `medium`, or `high` confidence plus source attribution and date. The UI avoids calling any recommendation objectively “best.”
+Smogon chaos publishes marginal item, move, ability, and spread usage rather than fully correlated sets or game-level lead/bring choices. Forge therefore assembles compatible set packages deterministically, labels their evidence confidence, and does not invent “common bring four” statistics. Fully observed tournament/replay sets can populate the existing `observed_sets` table in a later data adapter.
 
-## Known MVP limitations
+## Authentication and older games
 
-- The dataset is an offline fallback sandbox and not a verified current regulation snapshot. Regulations and metagames change.
-- Structural validation covers clauses, EV limits, move count, and obvious set constraints. It is not official tournament legality certification or a full regulation-level learnset validator.
-- Sprite artwork is loaded from a public source and may be unavailable offline; the core data and generation flow remain local.
-- The set editor is intentionally compact and currently focuses on common fields; full move/EV/IV searchable editing is a future iteration.
-- No accounts, sharing, database, damage calculator, battle simulator, scraping at runtime, or LLM dependency.
+Authentication is intentionally the follow-up feature. The schema already includes users, user-owned generated teams, and user preferences, so adding an auth provider will not require redesigning competitive data. Until auth is connected, browser state remains local and the status endpoint should not be treated as a public admin surface.
 
-Always verify a final team against official rules before entering an event. Competitive recommendations are not guaranteed to be optimal.
+Sword/Shield, Sun/Moon, and other historical games will appear only after each exact game/season has its own rules, legality, and competitive evidence adapter. The combined cross-game catalog can eventually cover every known species, while each tournament selector must expose only Pokémon legal in that selected format.
 
 ## Legal disclaimer
 
-VGC Forge is an unofficial fan-made tool and is not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company, or Pokémon. Pokémon names, sprites, and related marks belong to their respective owners.
-
-## Roadmap
-
-1. Connect a reviewed monthly Showdown/VGC snapshot through the isolated sync adapter.
-2. Expand validated learnsets and official format legality checks.
-3. Add richer benchmark-aware EV editing and matchup notes.
-4. Add save/share flows only after the local-first MVP is stable.
+VGC Forge is an unofficial fan-made tool and is not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company, or Pokémon. Pokémon names, artwork, and related marks belong to their respective owners. Always re-check the current official event rules before submitting a tournament team.
