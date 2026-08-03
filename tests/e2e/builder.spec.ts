@@ -51,6 +51,23 @@ test("forges and persists a verified Champions team", async ({ page }) => {
   await expect(page.locator(".slot:not(.empty)")).toHaveCount(6);
   await expect(page.getByText("Recommended teammate").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy team" })).toBeEnabled();
+  await expect(page.getByText("Your Team Playbook is ready.")).toBeVisible();
+  await page.getByRole("button", { name: "View playbook" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(
+    page.getByText("Suggested leads", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Evidence key", { exact: true })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Download PDF" })
+    .click();
+  const playbookDownload = await downloadPromise;
+  expect(playbookDownload.suggestedFilename()).toBe(
+    "vgc-forge-team-playbook.pdf",
+  );
+  await page.getByRole("button", { name: "Close playbook" }).click();
 
   const originalTeam = await page.locator(".slot-name").allTextContents();
   await page.getByLabel("Playstyle").selectOption("Hyper offense");

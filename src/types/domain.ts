@@ -191,6 +191,53 @@ export type TeamAnalysis = {
   leads: { pair: string; purpose: string }[];
   missingRoles: TeamRole[];
 };
+export type EvidenceKind = "verified" | "observed" | "derived";
+export type TeamPlaybook = {
+  title: string;
+  subtitle: string;
+  formatName: string;
+  identity: {
+    archetype: string;
+    summary: string;
+    winConditions: string[];
+    speedPlan: string;
+    riskPlan: string;
+  };
+  members: {
+    speciesId: string;
+    name: string;
+    item: string;
+    ability: string;
+    moves: string[];
+    roles: TeamRole[];
+    job: string;
+  }[];
+  suggestedLeads: {
+    names: [string, string];
+    title: string;
+    purpose: string;
+    useWhen: string;
+    caution: string;
+  }[];
+  matchups: {
+    title: string;
+    plan: string;
+    tools: string[];
+  }[];
+  pressureMap: {
+    type: PokemonType;
+    weakNames: string[];
+    safeSwitches: string[];
+    severity: "high" | "medium" | "low";
+  }[];
+  previewChecklist: string[];
+  provenance: {
+    kind: EvidenceKind;
+    label: string;
+    detail: string;
+  }[];
+  disclaimer: string;
+};
 export type ValidationIssue = {
   severity: "error" | "warning";
   code: string;

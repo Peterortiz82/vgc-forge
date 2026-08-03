@@ -23,6 +23,8 @@ import { exportTeam } from "@/lib/export/showdown";
 import { validateTeam } from "@/lib/validation/validate-team";
 import { useTeamStore } from "@/store/team-store";
 import { fetchLivePokemon, PokeApiListEntry } from "@/lib/pokemon/pokeapi";
+import { buildTeamPlaybook } from "@/lib/playbook/generate-playbook";
+import { TeamPlaybookFeature } from "@/components/builder/team-playbook";
 import {
   CompetitiveSet,
   Preferences as BuildPreferences,
@@ -173,6 +175,35 @@ export default function Builder() {
   const ready =
     store.slots.length === 6 &&
     !issues.some((issue) => issue.severity === "error");
+  const playbook = useMemo(
+    () =>
+      ready && store.analysis
+        ? buildTeamPlaybook({
+            slots: store.slots,
+            preferences: store.preferences,
+            catalog: store.catalog,
+            analysis: store.analysis,
+            format,
+            evidence: activeDataset
+              ? {
+                  month: activeDataset.month,
+                  ratingCutoff: activeDataset.ratingCutoff,
+                  sampleSize: activeDataset.sampleSize,
+                  label: "Smogon high-rated best-of-three usage",
+                }
+              : undefined,
+          })
+        : undefined,
+    [
+      activeDataset,
+      format,
+      ready,
+      store.analysis,
+      store.catalog,
+      store.preferences,
+      store.slots,
+    ],
+  );
   const copy = async () => {
     if (!ready) return;
     await navigator.clipboard.writeText(exportTeam(store.slots));
@@ -517,6 +548,7 @@ export default function Builder() {
                 </span>
               </div>
             )}
+            {playbook && <TeamPlaybookFeature playbook={playbook} />}
             {store.slots.length === 6 && (
               <section className="card card-pad sets-section">
                 <div className="section-heading">
