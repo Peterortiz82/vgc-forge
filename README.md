@@ -16,18 +16,19 @@ The importer hashes and records every upstream source. It derives the regulation
 
 ## Local setup
 
-Requires Node.js 22–25, pnpm 11+, and PostgreSQL.
+Requires Node.js 22–25, pnpm 11+, and PostgreSQL. Full walkthrough with troubleshooting: [docs/SETUP.md](docs/SETUP.md).
 
 ```bash
 pnpm install
 cp .env.example .env.local
-createdb vgc_forge
+psql postgres -c "CREATE ROLE vgc_forge LOGIN PASSWORD 'vgc_forge';"
+createdb -O vgc_forge vgc_forge
 pnpm db:migrate
 pnpm sync:champions-data
 pnpm dev
 ```
 
-The default local connection in `.env.example` is `postgresql:///vgc_forge`. Open [http://localhost:3000](http://localhost:3000).
+The default local connection in `.env.example` is `postgresql://vgc_forge:vgc_forge@localhost:5432/vgc_forge`. Open [http://localhost:3000](http://localhost:3000).
 
 ## Commands
 
@@ -43,6 +44,13 @@ pnpm sync:vgc-data -- ...   # isolated legacy/file snapshot adapter
 ```
 
 The literal `/path/to/chaos.json`, `FORMAT`, and `YYYY-MM` values shown by many command examples are placeholders. For the current application, use `pnpm sync:champions-data`; it already owns the exact verified URLs, format ID, month, and rating cutoff.
+
+## Documentation
+
+- [docs/SETUP.md](docs/SETUP.md) — local development setup, verified end to end
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — data flow, module map, design invariants
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — free-tier hosting plan and monthly data refresh
+- [docs/ROADMAP.md](docs/ROADMAP.md) — phased feature plan (authentication is next)
 
 ## Architecture
 
