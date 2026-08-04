@@ -1,14 +1,18 @@
 import { test, expect } from "@playwright/test";
+import { STORAGE_STATE } from "./auth-fixtures";
+
+// The builder is behind authentication, so the whole flow runs signed in.
+test.use({ storageState: STORAGE_STATE });
 
 test("forges and persists a verified Champions team", async ({ page }) => {
   await page.goto("/builder");
   await expect(
     page.getByText("Verified data ready", { exact: true }),
   ).toBeVisible();
+  // Matched as a pattern: the exact count comes from the installed
+  // pokemon-showdown roster and shifts on any dependency bump.
   await expect(
-    page.getByText("355 legal species and forms · Champions M-B", {
-      exact: true,
-    }),
+    page.getByText(/^\d{3} legal species and forms · Champions M-B$/),
   ).toBeVisible();
 
   const search = page.getByLabel("Search Pokémon");

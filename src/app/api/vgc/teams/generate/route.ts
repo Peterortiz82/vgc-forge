@@ -2,6 +2,7 @@ import { z } from "zod";
 import { loadCompetitiveSnapshot } from "@/lib/competitive/store";
 import { loadDatabaseSnapshot } from "@/lib/competitive/database-snapshot";
 import { generateVgcTeam } from "@/lib/recommendations/vgc-generator";
+import { requireUserApi } from "@/server/session";
 
 const requestSchema = z.object({
   pokemon: z.string().min(1).max(80),
@@ -26,6 +27,8 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const auth = await requireUserApi();
+  if ("error" in auth) return auth.error;
   const startedAt = Date.now();
   const parsed = requestSchema.safeParse(
     await request.json().catch(() => undefined),

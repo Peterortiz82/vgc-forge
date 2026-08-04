@@ -1,0 +1,59 @@
+name: Sync competitive data
+
+on:
+  schedule:
+    # Smogon publishes month N in early month N+1, so the 5th targets last
+    # month. Times are UTC.
+    - cron: "0 6 5 * *"
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "Statistics month (YYYY-MM). Defaults to last month."
+        required: false
+        type: string
+      rating:
+        description: "Rating cutoff. Defaults to the script default (1760)."
+        required: false
+        type: string
+      dry-run:
+        description: "Fetch and validate without writing to the database."
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: sync-competitive-data
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Import Smogon chaos statistics
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Resolve target month
+        id: target
+        run: |
+          if [ -n "${{ inputs.month }}" ]; then
+            echo "month=${{ inputs.month }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "month=$(date -u -d '1 month ago' +%Y-%m)" >> "$GITHUB_OUTPUT"
+          fi
+
+      # This script writes only to Postgres, never to src/data, so there is
+      # nothing to commit back. Reruns short-circuit on the content hash.
+      - name: Import
+        run: |
+          pnpm sync:champions-data \
+            --month "${{ steps.target.outputs.month }}" \
+            ${{ inputs.rating && format('--rating {0}', inputs.rating) || '' }} \
+            ${{ inputs.dry-run && '--dry-run' || '' }}

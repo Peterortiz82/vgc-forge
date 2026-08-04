@@ -34,7 +34,8 @@ mirror npm: `pnpm install`, `pnpm run dev`, `pnpm add <pkg>`.
 # 1. Install dependencies
 pnpm install
 
-# 2. Configure environment
+# 2. Configure environment (then set SIGNUP_CODE to any invite phrase —
+#    /sign-up refuses to create accounts without a matching code)
 cp .env.example .env.local
 
 # 3. Create the database role and database
@@ -49,11 +50,28 @@ pnpm db:migrate
 #    pokemon.com, and GitHub — takes a minute or two)
 pnpm sync:champions-data
 
-# 6. Run the app
+# 6. Create your first account (bypasses the invite code)
+pnpm create:user --email you@example.com --password 'at-least-ten-chars'
+
+# 7. Run the app
 pnpm dev
 ```
 
-Open <http://localhost:3000>.
+Open <http://localhost:3000>. Only the landing page is public — the builder,
+the team locker, and every `/api/vgc/*` route require a session. Sign in with
+the account from step 6, or register at `/sign-up` with your `SIGNUP_CODE`.
+
+### Managing accounts
+
+```bash
+pnpm create:user --email you@example.com --password 'at-least-ten-chars'
+pnpm create:user --email you@example.com --password 'new-password' --reset
+```
+
+`create:user` is the operator escape hatch: it skips the invite code, and
+`--reset` sets a new password and revokes that user's existing sessions. There
+is no self-service password reset, so this is how a forgotten password gets
+fixed.
 
 `pnpm sync:champions-data` and `pnpm sync:vgc-data` load `.env.local`
 automatically (via `tsx --env-file-if-exists`). Next.js and drizzle-kit load
@@ -69,17 +87,46 @@ pnpm test:e2e               # Playwright browser flow
 pnpm db:generate            # generate a migration after editing src/db/schema.ts
 pnpm db:migrate             # apply pending migrations
 pnpm sync:champions-data    # re-import / refresh the competitive dataset
+pnpm create:user            # create an account or reset a password
 ```
 
 Run `pnpm check` before committing; it is the same gate CI would run.
 
 ## Refreshing competitive data
 
-Smogon publishes new usage statistics monthly. To move to a new month, edit
-the constants at the top of `scripts/sync-champions-data.ts` (`MONTH`, and
-`RATING` if the cutoff changed), then run `pnpm sync:champions-data`. Imports
-are transactional and content-hashed: re-running with unchanged data is a
-no-op, and a failed import never destroys the previous ready dataset.
+Smogon publishes new usage statistics monthly, roughly in the first week of
+the following month. Pass the month as a flag — no code edits:
+
+```bash
+pnpm sync:champions-data --month 2026-06 --dry-run   # fetch + validate only
+pnpm sync:champions-data --month 2026-06             # import
+```
+
+Available flags, all optional:
+
+| Flag                            | Default                                   |
+| ------------------------------- | ----------------------------------------- |
+| `--month YYYY-MM`               | `2026-07`                                 |
+| `--rating <number>`             | `1760`                                    |
+| `--format <id>`                 | `gen9championsvgc2026regmb`               |
+| `--format-name <name>`          | Pokémon Champions VGC 2026 Regulation M-B |
+| `--showdown-format-name <name>` | `[Gen 9 Champions] VGC 2026 Reg M-B`      |
+| `--chaos-url <url>`             | derived from month, format, and rating    |
+| `--dry-run`                     | off                                       |
+
+`--month` and `--rating` both feed the chaos filename, so they change which
+file is fetched, not just the recorded metadata. The import refuses to run if
+the installed `pokemon-showdown` does not spell the format exactly as
+`--showdown-format-name` — that check is what keeps legality data derived
+rather than hand-maintained.
+
+Imports are transactional and content-hashed: re-running with unchanged data
+is a no-op, and a failed import never destroys the previous ready dataset.
+Each month is added as a new dataset row; the app always reads the newest
+`ready` one.
+
+The `Sync competitive data` GitHub Action does this on the 5th of each month,
+and can be run manually with a specific month or rating.
 
 ## Troubleshooting
 

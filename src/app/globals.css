@@ -1385,3 +1385,135 @@ select:focus-visible {
     grid-column: 2;
   }
 }
+
+/* Authentication and saved teams */
+.auth-wrap {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 40px 20px;
+  background: linear-gradient(135deg, #f7f9fc, #f4f8fa 52%, #faf8f6);
+}
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+}
+.auth-heading {
+  margin: 8px 0 0;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.auth-copy {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 8px 0 20px;
+}
+.auth-field {
+  display: block;
+  margin-bottom: 14px;
+}
+.auth-field .tiny-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.auth-field input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px;
+  background: white;
+  color: var(--ink);
+  font-size: 13px;
+}
+.auth-submit {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+}
+.auth-error,
+.save-team-error {
+  color: #a63f2c;
+  background: #fdf1ee;
+  border: 1px solid #f2d3ca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0 0 14px;
+}
+.auth-alternate {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 16px 0 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.auth-card .text-link {
+  color: var(--teal);
+  display: inline-flex;
+}
+.auth-identity {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+}
+.save-team-button {
+  width: 100%;
+  justify-content: center;
+  margin-top: 10px;
+}
+.save-team-error {
+  margin: 12px 0 0;
+}
+.button-ghost.danger,
+.button-ghost.danger:disabled {
+  background: #bd6658;
+  border-color: #a8574a;
+  color: #fff;
+}
+.saved-team-list {
+  display: grid;
+  gap: 14px;
+}
+.saved-team-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: 14px;
+}
+.saved-team-top strong {
+  display: block;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.saved-team-top .header-meta {
+  display: block;
+  margin-top: 5px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+}
+@media (max-width: 720px) {
+  .saved-team-top {
+    flex-direction: column;
+  }
+}
+.landing-invite {
+  color: #a9c6c8;
+  font-size: 13px;
+  margin: 18px 0 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.landing-invite .text-link {
+  display: inline-flex;
+}

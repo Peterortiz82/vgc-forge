@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, BarChart3, Sparkles, Swords } from "lucide-react";
-export default function Home() {
+import { currentUser } from "@/server/session";
+export default async function Home() {
+  const user = await currentUser();
   return (
     <main className="landing">
       <div className="landing-glow" />
@@ -11,9 +13,22 @@ export default function Home() {
             VGC <i>Forge</i>
           </span>
         </Link>
-        <Link href="/builder" className="text-link">
-          Open builder <ArrowRight size={16} />
-        </Link>
+        <div className="inline-actions">
+          {user ? (
+            <>
+              <Link href="/my-teams" className="text-link">
+                My teams
+              </Link>
+              <Link href="/builder" className="text-link">
+                Open builder <ArrowRight size={16} />
+              </Link>
+            </>
+          ) : (
+            <Link href="/sign-in" className="text-link">
+              Sign in <ArrowRight size={16} />
+            </Link>
+          )}
+        </div>
       </nav>
       <section className="hero">
         <p className="eyebrow">COMPETITIVE TEAM-BUILDING, EXPLAINED</p>
@@ -26,9 +41,22 @@ export default function Home() {
           Choose one Pokémon and generate a complete Champions Regulation M-B
           team from verified legality and current high-rated battle evidence.
         </p>
-        <Link href="/builder" className="primary-button hero-button">
-          Start building <ArrowRight size={18} />
+        <Link
+          href={user ? "/builder" : "/sign-in?next=/builder"}
+          className="primary-button hero-button"
+        >
+          {user ? "Start building" : "Sign in to build"}{" "}
+          <ArrowRight size={18} />
         </Link>
+        {!user && (
+          <p className="landing-invite">
+            The Forge is invite-only.{" "}
+            <Link href="/sign-up" className="text-link">
+              Create an account
+            </Link>{" "}
+            with your invite code.
+          </p>
+        )}
         <div className="landing-cards">
           <div>
             <Sparkles size={20} />

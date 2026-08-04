@@ -25,10 +25,11 @@ psql postgres -c "CREATE ROLE vgc_forge LOGIN PASSWORD 'vgc_forge';"
 createdb -O vgc_forge vgc_forge
 pnpm db:migrate
 pnpm sync:champions-data
+pnpm create:user --email you@example.com --password 'at-least-ten-chars'
 pnpm dev
 ```
 
-The default local connection in `.env.example` is `postgresql://vgc_forge:vgc_forge@localhost:5432/vgc_forge`. Open [http://localhost:3000](http://localhost:3000).
+The default local connection in `.env.example` is `postgresql://vgc_forge:vgc_forge@localhost:5432/vgc_forge`. Set `SIGNUP_CODE` in `.env.local` to enable invite-based registration at `/sign-up`. Open [http://localhost:3000](http://localhost:3000) and sign in — only the landing page is public.
 
 ## Commands
 
@@ -39,18 +40,19 @@ pnpm test                   # Vitest unit tests
 pnpm test:e2e               # Playwright builder flow
 pnpm db:generate            # generate a migration from schema changes
 pnpm db:migrate             # apply database migrations
-pnpm sync:champions-data    # verify and import the current Champions dataset
+pnpm sync:champions-data    # verify and import a Champions dataset (--month, --rating, --dry-run)
 pnpm sync:vgc-data -- ...   # isolated legacy/file snapshot adapter
+pnpm create:user            # create an account, or --reset a password
 ```
 
-The literal `/path/to/chaos.json`, `FORMAT`, and `YYYY-MM` values shown by many command examples are placeholders. For the current application, use `pnpm sync:champions-data`; it already owns the exact verified URLs, format ID, month, and rating cutoff.
+The literal `/path/to/chaos.json`, `FORMAT`, and `YYYY-MM` values shown by many command examples are placeholders. For the current application, use `pnpm sync:champions-data`; it defaults to the verified URLs, format ID, month, and rating cutoff, and takes `--month` / `--rating` for a refresh.
 
 ## Documentation
 
 - [docs/SETUP.md](docs/SETUP.md) — local development setup, verified end to end
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — data flow, module map, design invariants
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — free-tier hosting plan and monthly data refresh
-- [docs/ROADMAP.md](docs/ROADMAP.md) — phased feature plan (authentication is next)
+- [docs/ROADMAP.md](docs/ROADMAP.md) — phased feature plan (first deploy is next)
 
 ## Architecture
 
@@ -70,9 +72,15 @@ Candidate scoring combines conditional teammate lift, missing-role coverage, met
 
 Smogon chaos publishes marginal item, move, ability, and spread usage rather than fully correlated sets or game-level lead/bring choices. Forge therefore assembles compatible set packages deterministically, labels their evidence confidence, and does not invent “common bring four” statistics. Fully observed tournament/replay sets can populate the existing `observed_sets` table in a later data adapter.
 
-## Authentication and older games
+## Authentication
 
-Authentication is intentionally the follow-up feature. The schema already includes users, user-owned generated teams, and user preferences, so adding an auth provider will not require redesigning competitive data. Until auth is connected, browser state remains local and the status endpoint should not be treated as a public admin surface.
+The Forge is private. Only the landing page is public; the builder, the team locker, and every `/api/vgc/*` and `/api/pokemon/*` route require a session, team generation included.
+
+Accounts are first-party email and password, with no third-party provider and no new dependency: `node:crypto` scrypt hashes passwords, and sessions are random tokens stored as SHA-256 hashes in Postgres behind an httpOnly cookie. There is no JWT and no signing secret, so revoking a session means deleting its row. Registration at `/sign-up` requires the `SIGNUP_CODE` invite phrase; `pnpm create:user` seeds or resets an account directly for operators.
+
+Signed-in users save teams to `generated_teams` alongside their score breakdown and a Showdown validation snapshot, and their builder preferences persist to `user_preferences` so the same account behaves the same on a phone. Every read and write is scoped by session user id.
+
+## Older games
 
 Sword/Shield, Sun/Moon, and other historical games will appear only after each exact game/season has its own rules, legality, and competitive evidence adapter. The combined cross-game catalog can eventually cover every known species, while each tournament selector must expose only Pokémon legal in that selected format.
 

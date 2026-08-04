@@ -19,6 +19,7 @@
     "format:check": "prettier --check .",
     "sync:vgc-data": "tsx --env-file-if-exists=.env.local scripts/sync-vgc-data.ts",
     "sync:champions-data": "tsx --env-file-if-exists=.env.local scripts/sync-champions-data.ts",
+    "create:user": "tsx --env-file-if-exists=.env.local scripts/create-user.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"

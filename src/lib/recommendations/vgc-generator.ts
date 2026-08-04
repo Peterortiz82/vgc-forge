@@ -14,6 +14,13 @@ import { validateTeam } from "@/lib/validation/validate-team";
 import { validateWithShowdown } from "@/lib/validation/showdown";
 import { VGC_SCORE_WEIGHTS } from "./weights";
 
+/**
+ * Stamped onto every persisted team so a saved recommendation can be traced
+ * back to the scoring rules that produced it. Bump on any change to
+ * VGC_SCORE_WEIGHTS or candidate selection.
+ */
+export const GENERATOR_VERSION = "1.0.0";
+
 export type RecommendationMode =
   "tournament-proven" | "balanced" | "favorite-focused";
 export type GeneratorRequest = {
@@ -46,8 +53,15 @@ export type RecommendedMember = TeamSlot & {
 };
 export type GeneratedVgcTeam = {
   selectedPokemon: string;
+  anchorPokemonId: string;
   format: string;
+  generatorVersion: string;
+  /** Mean candidate score for the winning team; distinct from `confidence`. */
+  score: number;
   dataSource: {
+    datasetId: string;
+    /** "fallback" means the dataset is synthetic and cannot be persisted. */
+    source: "smogon-chaos" | "fallback" | "tournament";
     month: string;
     ratingCutoff: number;
     sampleSize: number;
@@ -830,8 +844,13 @@ export function generateVgcTeam(
   });
   return {
     selectedPokemon: anchor.displayName,
+    anchorPokemonId: anchor.speciesId,
     format: dataset.format.id,
+    generatorVersion: GENERATOR_VERSION,
+    score: mean(winner.scores.map((candidate) => candidate.finalScore)),
     dataSource: {
+      datasetId: dataset.id,
+      source: dataset.source,
       month: dataset.month,
       ratingCutoff: dataset.ratingCutoff,
       sampleSize: dataset.sampleSize,

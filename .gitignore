@@ -3,6 +3,7 @@ node_modules/
 .pnpm-store/
 test-results/
 playwright-report/
+tests/e2e/.auth/
 tsconfig.tsbuildinfo
 .DS_Store
 .env*

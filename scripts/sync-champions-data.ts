@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { TeamValidator } from "pokemon-showdown";
 import type { Species } from "pokemon-showdown/dist/sim/dex-species";
 import { closeDatabase, database } from "../src/db/client";
+import { argument, flag, monthArgument, numberArgument } from "./lib/args";
 import {
   competitiveDatasets,
   formatPokemon,
@@ -24,11 +25,26 @@ import {
   VgcFormat,
 } from "../src/types/domain";
 
-const FORMAT_ID = "gen9championsvgc2026regmb";
-const FORMAT_NAME = "Pokémon Champions VGC 2026 Regulation M-B";
-const MONTH = "2026-07";
-const RATING = 1760;
-const CHAOS_URL = `https://www.smogon.com/stats/${MONTH}/chaos/${FORMAT_ID}bo3-${RATING}.json`;
+// Defaults describe the current regulation; every one is overridable so a
+// monthly refresh is a flag change, not a code change.
+const FORMAT_ID = argument("--format") ?? "gen9championsvgc2026regmb";
+const FORMAT_NAME =
+  argument("--format-name") ?? "Pokémon Champions VGC 2026 Regulation M-B";
+/**
+ * The format name as the installed pokemon-showdown package spells it. The
+ * import refuses to run unless this matches exactly, which is what keeps
+ * legality data derived rather than hand-maintained.
+ */
+const SHOWDOWN_FORMAT_NAME =
+  argument("--showdown-format-name") ?? "[Gen 9 Champions] VGC 2026 Reg M-B";
+const MONTH = monthArgument("--month", "2026-07");
+const RATING = numberArgument("--rating", 1760);
+// Both month and rating are part of the chaos filename, so the URL is built
+// after the arguments are resolved.
+const CHAOS_URL =
+  argument("--chaos-url") ??
+  `https://www.smogon.com/stats/${MONTH}/chaos/${FORMAT_ID}bo3-${RATING}.json`;
+const DRY_RUN = flag("--dry-run");
 const OFFICIAL_RULES_URL =
   "https://mcdn.pokemon.com/pokemon-prod/raw/upload/v1/live/static-assets/content-assets/cms2/pdf/play-pokemon/rules/play-pokemon-vgc-tournament-handbook-en.pdf";
 const OFFICIAL_REGULATION_URL =
@@ -110,10 +126,10 @@ async function main() {
   const validator = TeamValidator.get(FORMAT_ID);
   if (
     !validator.format.exists ||
-    validator.format.name !== "[Gen 9 Champions] VGC 2026 Reg M-B"
+    validator.format.name !== SHOWDOWN_FORMAT_NAME
   )
     throw new Error(
-      `Installed Pokémon Showdown does not contain ${FORMAT_ID}.`,
+      `Installed Pokémon Showdown does not contain ${FORMAT_ID} as "${SHOWDOWN_FORMAT_NAME}".`,
     );
 
   const legalSpecies = validator.dex.species
@@ -171,6 +187,29 @@ async function main() {
   };
   const snapshot = normalizeChaos(raw, dataset, [...profileMap.values()]);
   const contentHash = sha256(chaosText);
+
+  if (DRY_RUN) {
+    console.log(
+      JSON.stringify(
+        {
+          event: "champions_import_dry_run",
+          formatId: FORMAT_ID,
+          month: MONTH,
+          ratingCutoff: RATING,
+          chaosUrl: CHAOS_URL,
+          sampleSize: dataset.sampleSize,
+          legalSpecies: profileMap.size,
+          speciesWithUsage: snapshot.species.length,
+          contentHash,
+          rulesHash,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
   const db = database();
 
   await db.transaction(async (tx) => {

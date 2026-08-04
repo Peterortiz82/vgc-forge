@@ -3,6 +3,7 @@ import {
   PokeApiPokemon,
   profileFromPokeApi,
 } from "@/lib/pokemon/pokeapi";
+import { requireUserApi } from "@/server/session";
 
 export const revalidate = 86400;
 export const dynamic = "force-dynamic";
@@ -11,6 +12,8 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ name: string }> },
 ) {
+  const auth = await requireUserApi();
+  if ("error" in auth) return auth.error;
   const { name } = await params;
   if (!/^[a-z0-9-]+$/.test(name))
     return Response.json(

@@ -3,24 +3,31 @@
 North star: a real VGC training platform — pick and practice the right team
 with evidence, understand _why_ it works, and walk into a regional confident.
 
-## Phase 1 — Foundation hardening (next)
+## Phase 1 — Foundation hardening (in progress)
 
-1. **Authentication + user scoping.** The schema is already built for it
-   (`users.external_auth_id`, `generated_teams.user_id`,
-   `user_preferences`), so this is wiring, not redesign:
-   - Recommended: **Clerk** (free tier ~10k MAU, drop-in Next.js App Router
-     components, magic-link/Google sign-in a 12-year-old can use). Map
-     Clerk's user id to `users.external_auth_id`.
-   - No-vendor alternative: Auth.js v5 with the Drizzle adapter — free
-     forever, sessions in our own Postgres, but more assembly.
-   - Once signed in: persist generated teams to `generated_teams`, move
-     builder preferences from localStorage to `user_preferences`, add a
-     "My teams" page. Every read/write filtered by the session user id.
-2. **Parameterize the sync script** (`--month`, `--rating`) so monthly data
-   refreshes don't require code edits, then automate via GitHub Actions.
+1. **Authentication + user scoping.** ✅ Done. Built as first-party email +
+   password with server-side sessions rather than Clerk or Auth.js: for a
+   two-person app, `node:crypto` scrypt plus a `sessions` table needs no
+   vendor, no new dependency, and no signing secret. Sign-up is gated by
+   `SIGNUP_CODE`, and `pnpm create:user` seeds or resets an account directly.
+   The app is private: only the landing page is public, and team generation
+   now requires a session too. Users save teams to `generated_teams` (with
+   `recommendation_scores` and a `validation_results` snapshot), keep
+   preferences in `user_preferences`, and browse `/my-teams`. Every read and
+   write is scoped by session user id. `users.external_auth_id` is now unused
+   and reserved for a future OAuth provider.
+2. **Parameterize the sync script.** ✅ Done. `pnpm sync:champions-data`
+   accepts `--month`, `--rating`, `--format`, `--format-name`,
+   `--showdown-format-name`, `--chaos-url`, and `--dry-run`; the
+   `Sync competitive data` workflow runs it on the 5th of each month.
 3. **First deploy** per DEPLOYMENT.md, so the app is usable away from the
-   dev machine (e.g. at an event, from a phone).
-4. **CI:** GitHub Actions running `pnpm check` + Playwright on every PR.
+   dev machine (e.g. at an event, from a phone). ← next
+4. **CI:** ✅ Done. `ci.yml` runs `pnpm check` on every PR plus a Playwright
+   job against a real Postgres service and a live import.
+
+Deferred from Phase 1: password reset (no email infrastructure; with two
+accounts a manual DB update is fine) and pruning superseded datasets before
+Neon's free storage cap.
 
 ## Phase 2 — Training features
 

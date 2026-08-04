@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { activeFormat } from "@/data/formats";
+import { activeFormat, formatById } from "@/data/formats";
 import { profiles, setById } from "@/data/seed";
 import {
   generateTeam,
@@ -31,6 +31,7 @@ type Store = {
   replaceGenerated: (slots: TeamSlot[], profiles?: PokemonProfile[]) => void;
   hydrateCatalog: (profile: PokemonProfile, set: CompetitiveSet) => void;
   setPreferences: (preferences: Partial<Preferences>) => void;
+  applyServerPreferences: (preferences: Preferences) => void;
   addPokemon: (profile: PokemonProfile, set: CompetitiveSet) => void;
   removePokemon: (index: number) => void;
   clearAllPokemon: () => void;
@@ -99,6 +100,9 @@ export const useTeamStore = create<Store>()(
           preferences: { ...state.preferences, ...preferences },
           analysis: state.slots.length === 6 ? undefined : state.analysis,
         })),
+      // Server preferences win on sign-in so the same account behaves the same
+      // on a phone as on the dev machine.
+      applyServerPreferences: (preferences) => set({ preferences }),
       addPokemon: (profile, template) =>
         set((state) => {
           if (
@@ -193,14 +197,34 @@ export const useTeamStore = create<Store>()(
     }),
     {
       name: "vgc-forge-builder",
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() => localStorage),
-      migrate: (persisted) => ({
-        ...(persisted as Store),
-        formatId: activeFormat.id,
-        slots: [],
-        analysis: undefined,
+      // Persist user intent only. The catalog and derived analysis are rebuilt
+      // at runtime; serializing them wrote every profile ever fetched into
+      // localStorage on each state change. Builder rehydrates the profiles for
+      // restored slots on mount.
+      partialize: (state) => ({
+        formatId: state.formatId,
+        slots: state.slots,
+        preferences: state.preferences,
+        seed: state.seed,
       }),
+      migrate: (persisted) => {
+        const previous = (persisted ?? {}) as Partial<Store>;
+        // An unknown persisted format (renamed or retired regulation) falls
+        // back to the active one rather than leaving the builder unusable.
+        const formatId =
+          previous.formatId && formatById[previous.formatId]
+            ? previous.formatId
+            : activeFormat.id;
+        return {
+          formatId,
+          slots: previous.slots ?? [],
+          preferences: previous.preferences ?? initial.preferences,
+          seed: previous.seed ?? 0,
+          analysis: undefined,
+        } as Store;
+      },
       onRehydrateStorage: () => (state) => state?.setHydrated(true),
     },
   ),

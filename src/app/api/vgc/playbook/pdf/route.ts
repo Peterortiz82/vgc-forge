@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { renderPlaybookPdf } from "@/lib/playbook/pdf";
+import { requireUserApi } from "@/server/session";
 import { TeamPlaybook } from "@/types/domain";
 
 function isPlaybook(value: unknown): value is TeamPlaybook {
@@ -18,6 +19,8 @@ function isPlaybook(value: unknown): value is TeamPlaybook {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireUserApi();
+  if ("error" in auth) return auth.error;
   try {
     const body = (await request.json()) as { playbook?: unknown };
     if (!isPlaybook(body.playbook))

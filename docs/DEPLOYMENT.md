@@ -39,21 +39,40 @@ If it doesn't fit, fallback options in order of preference:
    DATABASE_URL='<neon-url>' pnpm db:migrate
    DATABASE_URL='<neon-url>' pnpm sync:champions-data
    ```
-3. Import the GitHub repo into Vercel; set env var `DATABASE_URL` to the
-   Neon URL; deploy.
-4. Smoke-test `/api/vgc/data-status` (should show the ready dataset) and a
-   generation from the builder.
+3. Import the GitHub repo into Vercel and set both environment variables:
+   - `DATABASE_URL` — the Neon connection string.
+   - `SIGNUP_CODE` — the invite phrase required to create an account. Without
+     it, `/sign-up` refuses every attempt, which is the intended state if you
+     do not want new accounts.
+
+   There is no third secret: sessions are random tokens stored (hashed) in
+   Postgres, so nothing needs signing.
+
+4. Add `DATABASE_URL` as a **repository secret** as well, so the
+   `Sync competitive data` workflow can reach Neon.
+5. Create your account against Neon from your laptop:
+   ```bash
+   DATABASE_URL='<neon-url>' pnpm create:user --email you@example.com --password '<password>'
+   ```
+6. Smoke-test: `/` loads while signed out, `/builder` redirects to `/sign-in`,
+   `/api/vgc/data-status` returns 401 signed out, then sign in and confirm a
+   generation and a save.
 
 ## Monthly data refresh
 
-Smogon publishes stats for month N in early month N+1. Options:
+Smogon publishes stats for month N in early month N+1.
 
-- **Manual (simplest):** bump `MONTH` in `scripts/sync-champions-data.ts`,
-  run `DATABASE_URL='<neon-url>' pnpm sync:champions-data` locally, commit.
-- **Automated:** a GitHub Actions scheduled workflow that checks out the
-  repo, runs the sync with `DATABASE_URL` from repo secrets. (Worth doing
-  once the month constant is made a CLI argument instead of a hardcoded
-  constant.)
+- **Automated (default):** the `Sync competitive data` workflow runs on the
+  5th of each month, importing the previous month using `DATABASE_URL` from
+  repository secrets. It writes only to Postgres, so there is nothing to
+  commit back, and reruns short-circuit on the content hash. It can also be
+  triggered manually with an explicit `month`, `rating`, or `dry-run`.
+- **Manual:** run it yourself against Neon. See `SETUP.md` for the full flag
+  list.
+
+  ```bash
+  DATABASE_URL='<neon-url>' pnpm sync:champions-data --month 2026-08
+  ```
 
 ## Costs to watch even on free tiers
 

@@ -8,10 +8,12 @@ import {
   Lock,
   Plus,
   RotateCcw,
+  Save,
   Search,
   Trash2,
   Unlock,
 } from "lucide-react";
+import UserMenu from "@/components/auth/user-menu";
 import {
   activeFormat,
   formatById,
@@ -60,11 +62,17 @@ const sprite = (id: string, spriteUrl?: string, dexNumber?: number) =>
 const fallbackSprite = (id: string, dexNumber?: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNumber ?? profileById[id]?.dexNumber}.png`;
 
-export default function Builder() {
+// The builder is behind authentication, so an email is always available.
+export default function Builder({ userEmail }: { userEmail: string }) {
   const store = useTeamStore();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<{
+    saved?: boolean;
+    error?: string;
+  }>({});
   const [liveCatalog, setLiveCatalog] = useState<CatalogEntry[]>([]);
   const [loadingSpecies, setLoadingSpecies] = useState<string>();
   const [catalogStatus, setCatalogStatus] = useState(
@@ -313,7 +321,47 @@ export default function Builder() {
       if (sequence === generationSequence.current) setGenerating(false);
     }
   };
+  const anchorSpeciesId = store.slots.find(
+    (slot) => slot.origin === "selected",
+  )?.speciesId;
+  const canSave = Boolean(imported && ready && anchorSpeciesId && !saving);
+  const saveTeam = async () => {
+    if (!canSave || !anchorSpeciesId) return;
+    setSaving(true);
+    setSaveState({});
+    try {
+      const response = await fetch("/api/vgc/teams", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pokemon: anchorSpeciesId,
+          format: format.id,
+          mode: "balanced",
+          preferences: store.preferences,
+          // Carries hand-edited sets through; the server re-derives scores,
+          // dataset provenance and legality regardless.
+          slots: store.slots.map((slot) => ({
+            speciesId: slot.speciesId,
+            set: slot.set,
+          })),
+        }),
+      });
+      const payload = (await response.json().catch(() => undefined)) as
+        { error?: string } | undefined;
+      if (!response.ok)
+        throw new Error(payload?.error ?? "Could not save this team.");
+      setSaveState({ saved: true });
+    } catch (error) {
+      setSaveState({
+        error:
+          error instanceof Error ? error.message : "Could not save this team.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
   const preferenceKey = JSON.stringify(store.preferences);
+  const serverPreferencesLoaded = useRef(false);
   const forgeRef = useRef<() => Promise<void>>(forge);
   forgeRef.current = forge;
   useEffect(() => {
@@ -331,6 +379,76 @@ export default function Builder() {
   useEffect(() => {
     if (store.slots.length !== 6) setGenerationSummary(undefined);
   }, [store.slots.length]);
+  // Restored slots arrive without their profiles, because the catalog is no
+  // longer written to localStorage. Fetch just the missing ones.
+  useEffect(() => {
+    if (!store.hydrated || !imported) return;
+    const known = new Set(store.catalog.map((profile) => profile.speciesId));
+    const missing = [
+      ...new Set(
+        store.slots
+          .map((slot) => slot.speciesId)
+          .filter((speciesId) => !known.has(speciesId)),
+      ),
+    ];
+    if (!missing.length) return;
+    let cancelled = false;
+    void Promise.all(
+      missing.map(async (speciesId) => {
+        const response = await fetch(
+          `/api/vgc/pokemon?format=${encodeURIComponent(format.id)}&pokemon=${encodeURIComponent(speciesId)}`,
+        );
+        if (!response.ok) return;
+        const payload = (await response.json()) as {
+          profile?: PokemonProfile;
+          set?: CompetitiveSet;
+        };
+        if (cancelled || !payload.profile || !payload.set) return;
+        store.hydrateCatalog(payload.profile, payload.set);
+      }),
+    );
+    return () => {
+      cancelled = true;
+    };
+    // store methods are stable; re-running on catalog identity would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.hydrated, imported, format.id, store.slots]);
+  // Preferences live in Postgres so the same account behaves the same on every
+  // device. The server copy wins once on load.
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/vgc/preferences")
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then((payload?: { preferences?: { settings?: BuildPreferences } }) => {
+        if (cancelled || !payload?.preferences?.settings) return;
+        store.applyServerPreferences(payload.preferences.settings);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) serverPreferencesLoaded.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userEmail]);
+  useEffect(() => {
+    if (!serverPreferencesLoaded.current) return;
+    const timeout = window.setTimeout(() => {
+      void fetch("/api/vgc/preferences", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          defaultFormatId: null,
+          settings: store.preferences,
+        }),
+      }).catch(() => undefined);
+    }, 600);
+    return () => window.clearTimeout(timeout);
+  }, [preferenceKey, store.preferences]);
+  useEffect(() => {
+    setSaveState({});
+  }, [preferenceKey, store.slots]);
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -346,6 +464,7 @@ export default function Builder() {
             <RotateCcw size={14} />
             Reset team
           </button>
+          <UserMenu email={userEmail} />
         </div>
       </header>
       <main className="builder-wrap">
@@ -602,6 +721,28 @@ export default function Builder() {
                   </>
                 )}
               </button>
+              <button
+                className="button-ghost save-team-button"
+                disabled={!canSave}
+                onClick={saveTeam}
+              >
+                {saving ? (
+                  "Saving…"
+                ) : saveState.saved ? (
+                  <>
+                    <Check size={15} /> Saved to My teams
+                  </>
+                ) : (
+                  <>
+                    <Save size={15} /> Save team
+                  </>
+                )}
+              </button>
+              {saveState.error && (
+                <p className="save-team-error" role="alert">
+                  {saveState.error}
+                </p>
+              )}
             </div>
           </aside>
         </div>
@@ -617,6 +758,12 @@ export default function Builder() {
   );
 }
 
+const speciesLabel = (speciesId: string) =>
+  speciesId
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+
 function Slot({ index }: { index: number }) {
   const { slots, catalog, removePokemon, toggleLock } = useTeamStore();
   const slot = slots[index];
@@ -630,9 +777,19 @@ function Slot({ index }: { index: number }) {
         <span className="slot-name">Open slot</span>
       </div>
     );
-  const profile =
+  // A slot restored from localStorage can briefly outrun its profile, which
+  // the builder refetches on mount. Render from what the slot itself knows
+  // until then, rather than crashing the tree on a missing profile.
+  const known =
     catalog.find((entry) => entry.speciesId === slot.speciesId) ??
     profileById[slot.speciesId];
+  const profile = {
+    displayName: known?.displayName ?? speciesLabel(slot.speciesId),
+    spriteUrl: known?.spriteUrl,
+    dexNumber: known?.dexNumber,
+    types: known?.types.filter(Boolean) ?? [],
+    roles: known?.roles ?? slot.set.roles ?? [],
+  };
   return (
     <div className="slot">
       <span className="slot-number">0{index + 1}</span>
@@ -649,9 +806,7 @@ function Slot({ index }: { index: number }) {
       />
       <div>
         <div className="slot-name">{profile.displayName}</div>
-        <div className="slot-type">
-          {profile.types.filter(Boolean).join(" / ")}
-        </div>
+        <div className="slot-type">{profile.types.join(" / ")}</div>
         <div className="role-row">
           {profile.roles.slice(0, 2).map((role) => (
             <span key={role} className="role-badge">
@@ -755,16 +910,18 @@ function Preferences() {
 }
 
 function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
-  const profile =
+  // As in Slot: a persisted slot may render before its profile is refetched.
+  const known =
       useTeamStore((state) =>
         state.catalog.find((entry) => entry.speciesId === slot.speciesId),
       ) ?? profileById[slot.speciesId],
+    displayName = known?.displayName ?? speciesLabel(slot.speciesId),
     set = slot.set;
   return (
     <article className="set-card">
       <div className="set-top">
         <div>
-          <h3>{profile.displayName}</h3>
+          <h3>{displayName}</h3>
           <p>
             {slot.origin === "selected"
               ? "Your selected core"

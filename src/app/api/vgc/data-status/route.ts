@@ -1,8 +1,11 @@
 import { loadCompetitiveSnapshot } from "@/lib/competitive/store";
 import { listDatabaseFormats } from "@/lib/competitive/database-snapshot";
+import { requireUserApi } from "@/server/session";
 
-/** Developer-facing status endpoint; keep it behind platform auth in production. */
+/** Exposes import provenance to the builder, so it requires a session. */
 export async function GET() {
+  const auth = await requireUserApi();
+  if ("error" in auth) return auth.error;
   const databaseFormats = await listDatabaseFormats();
   if (databaseFormats.length)
     return Response.json({

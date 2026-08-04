@@ -29,8 +29,11 @@ export const datasetSource = pgEnum("dataset_source", [
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
+  // Reserved for a future OAuth/hosted provider. First-party email+password
+  // sign-in stores nothing here, so it stays nullable and unused.
   externalAuthId: text("external_auth_id").unique(),
-  email: text("email"),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -38,6 +41,29 @@ export const users = pgTable("users", {
     .defaultNow()
     .notNull(),
 });
+
+/**
+ * Server-side sessions. Only the SHA-256 of the session token is stored, so a
+ * database dump cannot be replayed as a live session.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("sessions_user_idx").on(table.userId),
+    index("sessions_expires_idx").on(table.expiresAt),
+  ],
+);
 
 export const games = pgTable("games", {
   id: text("id").primaryKey(),
@@ -320,7 +346,7 @@ export const generatedTeams = pgTable(
   "generated_teams",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    userId: uuid("user_id").references(() => users.id),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
     formatId: text("format_id")
       .references(() => formats.id)
       .notNull(),

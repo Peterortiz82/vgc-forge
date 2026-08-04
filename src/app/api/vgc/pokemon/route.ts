@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { loadDatabaseSnapshot } from "@/lib/competitive/database-snapshot";
+import { requireUserApi } from "@/server/session";
 
 const querySchema = z.object({
   format: z.string().min(1).max(100),
@@ -7,6 +8,8 @@ const querySchema = z.object({
 });
 
 export async function GET(request: Request) {
+  const auth = await requireUserApi();
+  if ("error" in auth) return auth.error;
   const url = new URL(request.url);
   const parsed = querySchema.safeParse({
     format: url.searchParams.get("format"),

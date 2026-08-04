@@ -9,11 +9,8 @@ import {
 } from "../src/lib/competitive/models";
 import { fallbackSnapshot, toSpeciesId } from "../src/lib/competitive/snapshot";
 import { PokemonProfile, PokemonType, VgcFormat } from "../src/types/domain";
+import { argument, monthArgument } from "./lib/args";
 
-const argument = (name: string) => {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] : undefined;
-};
 const target = path.join(process.cwd(), "src/data/snapshots/current.json");
 const historyDir = path.join(process.cwd(), "src/data/snapshots/history");
 const typeNames = new Set<PokemonType>([
@@ -139,7 +136,7 @@ async function main() {
   }
   const generation = generationFromArguments();
   const format = formatFromArguments(generation);
-  const month = argument("--month") ?? new Date().toISOString().slice(0, 7);
+  const month = monthArgument("--month", new Date().toISOString().slice(0, 7));
   const ratingCutoff = Number(argument("--rating") ?? 0);
   const sampleSize = Number(argument("--sample-size") ?? 0);
   const dataset: CompetitiveDataset = {
