@@ -35,6 +35,8 @@ const saveSchema = z.object({
       risk: z.enum(["Consistent", "Flexible", "Aggressive"]),
     })
     .optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  notes: z.string().max(4000).optional(),
   /**
    * The team as it currently stands in the builder. Used only to carry across
    * hand-edited sets; scores, dataset provenance and legality are always
@@ -113,6 +115,12 @@ export async function POST(request: Request) {
       { status: 409 },
     );
 
-  const id = await saveGeneratedTeam(auth.user.id, result, rulesHash);
+  const id = await saveGeneratedTeam(auth.user.id, result, rulesHash, {
+    // Stored so the team's playbook can be regenerated later under the settings
+    // it was actually built with rather than whatever is current.
+    preferences: parsed.data.preferences,
+    name: parsed.data.name,
+    notes: parsed.data.notes,
+  });
   return Response.json({ id }, { status: 201 });
 }

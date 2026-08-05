@@ -1,0 +1,1 @@
+ALTER TABLE "battles" ALTER COLUMN "seed" SET DATA TYPE text;

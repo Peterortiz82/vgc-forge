@@ -1,9 +1,4 @@
-import {
-  CompetitiveSet,
-  PokemonProfile,
-  PokemonType,
-  StatSpread,
-} from "@/types/domain";
+import { CompetitiveSet, PokemonProfile, PokemonType } from "@/types/domain";
 import { inferRoles } from "./roles";
 import {
   CompetitiveDataset,
@@ -13,6 +8,7 @@ import {
   TeammateRecord,
 } from "./models";
 import { toSpeciesId } from "./snapshot";
+import { parseSpread } from "./spreads";
 
 type ChaosEntry = Record<string, unknown>;
 type ChaosDocument = {
@@ -59,26 +55,6 @@ function counterUsage(value: unknown): OptionUsage[] {
     .filter((entry) => entry.count > 0)
     .map((entry) => ({ ...entry, usage: total ? entry.count / total : 0 }))
     .sort((a, b) => b.usage - a.usage || a.name.localeCompare(b.name));
-}
-
-function parseSpread(
-  name: string,
-): { nature: string; evs: StatSpread } | undefined {
-  const match = name.match(
-    /^(.+?):\s*(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/,
-  );
-  if (!match) return undefined;
-  return {
-    nature: match[1],
-    evs: {
-      hp: Number(match[2]),
-      atk: Number(match[3]),
-      def: Number(match[4]),
-      spa: Number(match[5]),
-      spd: Number(match[6]),
-      spe: Number(match[7]),
-    },
-  };
 }
 
 function bestName(options: OptionUsage[], fallback: string) {

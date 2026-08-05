@@ -1,5 +1,6 @@
 import { typeMultiplier } from "@/lib/pokemon/type-chart";
-import { Dex } from "@pkmn/dex";
+import { battleName, toId } from "@/lib/pokemon/names";
+import { formatCount } from "@/lib/format";
 import {
   PokemonProfile,
   PokemonType,
@@ -51,20 +52,7 @@ const setupRoles: TeamRole[] = ["Setup", "Setup sweeper"];
 
 const hasAny = (roles: TeamRole[], expected: TeamRole[]) =>
   expected.some((role) => roles.includes(role));
-const moveId = (move: string) => move.toLowerCase().replace(/[^a-z0-9]+/g, "");
-const dex = Dex.forGen(9);
-const battleName = (value: string, kind: "move" | "item" | "ability") => {
-  const entry =
-    kind === "move"
-      ? dex.moves.get(value)
-      : kind === "item"
-        ? dex.items.get(value)
-        : dex.abilities.get(value);
-  if (entry.exists) return entry.name;
-  return value
-    .replaceAll("-", " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-};
+const moveId = toId;
 
 function roleLabel(roles: TeamRole[]) {
   const priority = [
@@ -322,7 +310,7 @@ export function buildTeamPlaybook({
     ? `Primary speed tools: ${analysis.speedControl.join(", ")}.`
     : "No dedicated speed-control role was detected; manage turn order through priority, Protect, and positioning.";
   const observedDetail = evidence?.sampleSize
-    ? `${evidence.label ?? "Competitive usage"}: ${evidence.sampleSize.toLocaleString()} battles${evidence.month ? ` from ${evidence.month}` : ""}${evidence.ratingCutoff ? ` at the ${evidence.ratingCutoff} cutoff` : ""}.`
+    ? `${evidence.label ?? "Competitive usage"}: ${formatCount(evidence.sampleSize)} battles${evidence.month ? ` from ${evidence.month}` : ""}${evidence.ratingCutoff ? ` at the ${evidence.ratingCutoff} cutoff` : ""}.`
     : "No battle-level lead or bring-four observations are available for this guide.";
   return {
     title: "Team Playbook",

@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   doublePrecision,
@@ -252,6 +253,8 @@ export const teammateStats = pgTable(
       table.pokemonId,
       table.lift,
     ),
+    // Reverse lookup for the usage explorer: "who is played alongside X".
+    index("teammate_reverse_idx").on(table.datasetId, table.teammateId),
   ],
 );
 
@@ -288,6 +291,12 @@ export const optionUsage = pgTable(
       table.pokemonId,
       table.type,
       table.usage,
+    ),
+    // Reverse lookup for the usage explorer: "which Pokémon run Assault Vest".
+    index("option_usage_option_idx").on(
+      table.datasetId,
+      table.type,
+      table.option,
     ),
   ],
 );
@@ -361,6 +370,29 @@ export const generatedTeams = pgTable(
     score: doublePrecision("score").notNull(),
     confidence: doublePrecision("confidence").notNull(),
     generatorVersion: text("generator_version").notNull(),
+    /** Player-supplied label. Null falls back to a name derived from the anchor. */
+    name: text("name"),
+    notes: text("notes"),
+    /**
+     * The preferences the team was generated under. Needed to regenerate its
+     * playbook later: the generator result alone does not carry them, so without
+     * this a saved team could only be re-explained under today's preferences.
+     */
+    preferences: jsonb("preferences").$type<Record<string, unknown>>(),
+    /**
+     * Version history is a self-referencing chain rather than a side table, so
+     * every version keeps its own score breakdown and validation snapshot
+     * through the existing cascades.
+     */
+    parentTeamId: uuid("parent_team_id").references(
+      (): AnyPgColumn => generatedTeams.id,
+      { onDelete: "set null" },
+    ),
+    version: integer("version").default(1).notNull(),
+    archived: boolean("archived").default(false).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -373,6 +405,7 @@ export const generatedTeams = pgTable(
       table.anchorPokemonId,
       table.mode,
     ),
+    index("generated_teams_lineage_idx").on(table.parentTeamId, table.version),
   ],
 );
 
@@ -420,3 +453,140 @@ export const userPreferences = pgTable("user_preferences", {
     .defaultNow()
     .notNull(),
 });
+
+/**
+ * A practice battle, stored as its *inputs only*.
+ *
+ * A Showdown battle is a pure function of (format, seed, both teams, the ordered
+ * list of choices), so the log, the field state, and the current request are all
+ * derived by replaying from turn 0 on each request. That keeps battles
+ * resumable, reviewable turn-by-turn, unit-testable without a browser, and free
+ * of any server-side session that a serverless deploy could not carry.
+ */
+export const battles = pgTable(
+  "battles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    formatId: text("format_id")
+      .references(() => formats.id)
+      .notNull(),
+    datasetId: uuid("dataset_id")
+      .references(() => competitiveDatasets.id)
+      .notNull(),
+    /** The saved team this was played with, when it came from the locker. */
+    teamId: uuid("team_id").references(() => generatedTeams.id, {
+      onDelete: "set null",
+    }),
+    /** "battle" for a full game, "preview" for a team-preview-only drill. */
+    mode: text("mode").notNull(),
+    /**
+     * Showdown's own `PRNGSeed` string, e.g. "sodium,c3df…" or "1,2,3,4". The
+     * whole battle hangs off this, so it is stored verbatim in the engine's
+     * native format rather than reshaped.
+     */
+    seed: text("seed").notNull(),
+    playerTeam: jsonb("player_team")
+      .$type<Record<string, unknown>[]>()
+      .notNull(),
+    opponentTeam: jsonb("opponent_team")
+      .$type<Record<string, unknown>[]>()
+      .notNull(),
+    opponentLabel: text("opponent_label").notNull(),
+    /** "meta-rank" | "random-battle" | "saved-team" — how the opponent was built. */
+    opponentSource: text("opponent_source").notNull(),
+    aiLevel: text("ai_level").notNull(),
+    /** Ordered raw Showdown choice strings, e.g. ["team 1234", "move 1 1, move 2 2"]. */
+    choices: jsonb("choices").$type<string[]>().notNull(),
+    status: text("status").notNull(),
+    turn: integer("turn").default(0).notNull(),
+    result: text("result"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("battles_user_idx").on(table.userId, table.createdAt),
+    index("battles_team_idx").on(table.teamId),
+  ],
+);
+
+/**
+ * A scenario puzzle: "here is a position, what do you play?"
+ *
+ * Because replay is deterministic, a position is a *pointer* — a battle plus a
+ * turn number — not a snapshot of field state. Generated scenarios have no
+ * owning user, so `userId` is nullable.
+ */
+export const scenarios = pgTable(
+  "scenarios",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    sourceBattleId: uuid("source_battle_id").references(() => battles.id, {
+      onDelete: "set null",
+    }),
+    datasetId: uuid("dataset_id")
+      .references(() => competitiveDatasets.id)
+      .notNull(),
+    /** The turn to freeze at; the position is the replay truncated here. */
+    turn: integer("turn").notNull(),
+    label: text("label").notNull(),
+    difficulty: text("difficulty").notNull(),
+    /**
+     * The self-contained battle spec (format, seed, both teams, the choices that
+     * lead up to the position) so a scenario survives its source battle being
+     * deleted.
+     */
+    spec: jsonb("spec").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("scenarios_user_idx").on(table.userId, table.createdAt),
+    index("scenarios_dataset_idx").on(table.datasetId, table.difficulty),
+  ],
+);
+
+/**
+ * One graded answer — a bring-four, a lead pair, or a scenario play. This is the
+ * substrate the roadmap's Phase 3 personal results log builds on, so it records
+ * the prompt alongside the answer rather than only the score.
+ */
+export const drillAttempts = pgTable(
+  "drill_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    /** "bring-four" | "lead-pair" | "scenario" | "turn-review" */
+    kind: text("kind").notNull(),
+    scenarioId: uuid("scenario_id").references(() => scenarios.id, {
+      onDelete: "set null",
+    }),
+    battleId: uuid("battle_id").references(() => battles.id, {
+      onDelete: "set null",
+    }),
+    datasetId: uuid("dataset_id")
+      .references(() => competitiveDatasets.id)
+      .notNull(),
+    prompt: jsonb("prompt").$type<Record<string, unknown>>().notNull(),
+    answer: jsonb("answer").$type<Record<string, unknown>>().notNull(),
+    score: doublePrecision("score").notNull(),
+    feedback: jsonb("feedback").$type<Record<string, unknown>[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("drill_attempts_user_idx").on(table.userId, table.createdAt),
+    index("drill_attempts_kind_idx").on(table.userId, table.kind),
+  ],
+);

@@ -28,8 +28,21 @@ If it doesn't fit, fallback options in order of preference:
 1. **Render free web service** — runs the app as a plain Node server
    (`pnpm build && pnpm start`), no bundle-size ceiling. Trade-off: free
    instances sleep after idle and cold-start in ~30–60 s.
-2. Slim the dependency — the validator only needs Gen 9 data; a patch/prune
-   step could delete unused generations from `pokemon-showdown/dist/data`.
+2. ~~Slim the dependency by pruning `pokemon-showdown/dist/data`.~~ **No longer
+   available.** Phase 2 uses the package for far more than the validator: the
+   damage oracle reads the Champions mod's own move and item data, and the arena
+   resolves the format through `dist/data/mods/**`. Pruning would break both.
+   Render is now the only fallback.
+
+### What the arena costs at runtime
+
+The arena adds **CPU, not bytes** — `pokemon-showdown` was already in the bundle.
+Every request replays a battle from stored choices (~40 `choose()` calls, single
+digit milliseconds) and computing damage previews for the move buttons is another
+few tens of milliseconds, so a turn is comfortably inside a Hobby-tier function
+timeout. Battles are capped at 40 turns so a replay cannot grow without bound.
+Building a _new_ battle is the slow path, because it runs the generator and the
+team validator to assemble the opponent; budget a few seconds for that one call.
 
 ## Deploy steps (Vercel + Neon)
 

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -13,7 +12,11 @@ import {
   Trash2,
   Unlock,
 } from "lucide-react";
-import UserMenu from "@/components/auth/user-menu";
+import AppNav from "@/components/shell/app-nav";
+import BenchmarkPanel from "@/components/builder/benchmarks";
+import type { SetBenchmarks } from "@/lib/damage/benchmarks";
+import { abilityName, itemName, moveName } from "@/lib/pokemon/names";
+import { STAT_KEYS, computeStats, statLabel } from "@/lib/pokemon/stats";
 import {
   activeFormat,
   formatById,
@@ -27,6 +30,7 @@ import { useTeamStore } from "@/store/team-store";
 import { fetchLivePokemon, PokeApiListEntry } from "@/lib/pokemon/pokeapi";
 import { buildTeamPlaybook } from "@/lib/playbook/generate-playbook";
 import { TeamPlaybookFeature } from "@/components/builder/team-playbook";
+import { formatCount } from "@/lib/format";
 import {
   CompetitiveSet,
   Preferences as BuildPreferences,
@@ -84,7 +88,12 @@ export default function Builder({ userEmail }: { userEmail: string }) {
   const [generationError, setGenerationError] = useState<string>();
   const [generationSummary, setGenerationSummary] =
     useState<GenerationSummary>();
+  const [benchmarks, setBenchmarks] = useState<Record<string, SetBenchmarks>>(
+    {},
+  );
+  const [benchmarksLoading, setBenchmarksLoading] = useState(false);
   const generationSequence = useRef(0);
+  const benchmarkSequence = useRef(0);
   const lastGeneratedPreferences = useRef<string | undefined>(undefined);
   const availableFormats = useMemo(
     () => [
@@ -449,24 +458,76 @@ export default function Builder({ userEmail }: { userEmail: string }) {
   useEffect(() => {
     setSaveState({});
   }, [preferenceKey, store.slots]);
+  // Damage benchmarks are computed by the simulator on the server, so they are
+  // fetched rather than derived. Keyed on the exact sets, so a hand-edited item
+  // or spread recalculates. A sequence guard drops responses for a team the user
+  // has already moved on from.
+  const slotSignature = useMemo(
+    () =>
+      store.slots
+        .map((slot) =>
+          [
+            slot.speciesId,
+            slot.set.item,
+            slot.set.ability,
+            slot.set.nature,
+            slot.set.teraType ?? "",
+            Object.values(slot.set.evs).join("."),
+            slot.set.moves.join("/"),
+          ].join(":"),
+        )
+        .join("|"),
+    [store.slots],
+  );
+  useEffect(() => {
+    if (!imported || !store.slots.length) {
+      setBenchmarks({});
+      setBenchmarksLoading(false);
+      return;
+    }
+    const sequence = (benchmarkSequence.current += 1);
+    setBenchmarksLoading(true);
+    void fetch("/api/vgc/benchmarks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        format: format.id,
+        limit: 3,
+        slots: store.slots.map((slot) => ({
+          speciesId: slot.speciesId,
+          set: {
+            ability: slot.set.ability,
+            item: slot.set.item,
+            nature: slot.set.nature,
+            teraType: slot.set.teraType,
+            evs: slot.set.evs,
+            moves: slot.set.moves,
+          },
+        })),
+      }),
+    })
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then((payload?: { benchmarks?: Record<string, SetBenchmarks> }) => {
+        if (sequence !== benchmarkSequence.current) return;
+        setBenchmarks(payload?.benchmarks ?? {});
+      })
+      .catch(() => {
+        if (sequence === benchmarkSequence.current) setBenchmarks({});
+      })
+      .finally(() => {
+        if (sequence === benchmarkSequence.current) setBenchmarksLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotSignature, format.id, imported]);
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <Link className="brand" href="/">
-          <span className="brand-mark">✦</span>
-          <span>
-            VGC <i>Forge</i>
-          </span>
-        </Link>
-        <div className="header-actions">
-          <span className="header-meta">{catalogStatus}</span>
-          <button className="button-ghost" onClick={() => store.reset()}>
-            <RotateCcw size={14} />
-            Reset team
-          </button>
-          <UserMenu email={userEmail} />
-        </div>
-      </header>
+      <AppNav email={userEmail}>
+        <span className="header-meta">{catalogStatus}</span>
+        <button className="button-ghost" onClick={() => store.reset()}>
+          <RotateCcw size={14} />
+          Reset team
+        </button>
+      </AppNav>
       <main className="builder-wrap">
         <div className="page-intro">
           <div>
@@ -485,7 +546,7 @@ export default function Builder({ userEmail }: { userEmail: string }) {
           <strong>{format.name}</strong> uses the official tournament rules,
           Pokémon Showdown legality validation, and{" "}
           {activeDataset
-            ? `${activeDataset.sampleSize.toLocaleString()} high-rated best-of-three battles from ${activeDataset.month} at the ${activeDataset.ratingCutoff} cutoff.`
+            ? `${formatCount(activeDataset.sampleSize)} high-rated best-of-three battles from ${activeDataset.month} at the ${activeDataset.ratingCutoff} cutoff.`
             : "requires a successful verified database import before generation."}
         </div>
         <div className="workspace-grid">
@@ -681,7 +742,12 @@ export default function Builder({ userEmail }: { userEmail: string }) {
                 </div>
                 <div className="set-list">
                   {store.slots.map((slot) => (
-                    <SetCard key={slot.speciesId} slot={slot} />
+                    <SetCard
+                      key={slot.speciesId}
+                      slot={slot}
+                      benchmarks={benchmarks[slot.speciesId]}
+                      benchmarksLoading={benchmarksLoading}
+                    />
                   ))}
                 </div>
               </section>
@@ -909,14 +975,27 @@ function Preferences() {
   );
 }
 
-function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
+function SetCard({
+  slot,
+  benchmarks,
+  benchmarksLoading,
+}: {
+  slot: import("@/types/domain").TeamSlot;
+  benchmarks?: SetBenchmarks;
+  benchmarksLoading?: boolean;
+}) {
   // As in Slot: a persisted slot may render before its profile is refetched.
-  const known =
-      useTeamStore((state) =>
-        state.catalog.find((entry) => entry.speciesId === slot.speciesId),
-      ) ?? profileById[slot.speciesId],
+  const live = useTeamStore((state) =>
+      state.catalog.find((entry) => entry.speciesId === slot.speciesId),
+    ),
+    known = live ?? profileById[slot.speciesId],
     displayName = known?.displayName ?? speciesLabel(slot.speciesId),
-    set = slot.set;
+    set = slot.set,
+    // Only ever computed from a live profile. The offline seed invents base
+    // stats, and printing those as final stats would be a confident lie.
+    stats = live
+      ? computeStats(live.baseStats, { nature: set.nature, evs: set.evs })
+      : undefined;
   return (
     <article className="set-card">
       <div className="set-top">
@@ -932,10 +1011,10 @@ function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
       </div>
       <div className="set-meta">
         <span>
-          Item<strong>{set.item}</strong>
+          Item<strong>{itemName(set.item)}</strong>
         </span>
         <span>
-          Ability<strong>{set.ability}</strong>
+          Ability<strong>{abilityName(set.ability)}</strong>
         </span>
         {set.teraType && (
           <span>
@@ -946,10 +1025,20 @@ function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
           Nature<strong>{set.nature}</strong>
         </span>
       </div>
+      {stats && (
+        <div className="stat-strip" title="Final stats in Pokémon Champions">
+          {STAT_KEYS.map((key) => (
+            <span key={key}>
+              {statLabel(key)}
+              <strong>{stats[key]}</strong>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="moves">
         {set.moves.map((move) => (
           <span className="move" key={move}>
-            {move}
+            {moveName(move)}
           </span>
         ))}
       </div>
@@ -961,6 +1050,7 @@ function SetCard({ slot }: { slot: import("@/types/domain").TeamSlot }) {
       {slot.breakdown?.cautions[0] && (
         <div className="set-reason caution">{slot.breakdown.cautions[0]}</div>
       )}
+      <BenchmarkPanel benchmarks={benchmarks} loading={benchmarksLoading} />
     </article>
   );
 }

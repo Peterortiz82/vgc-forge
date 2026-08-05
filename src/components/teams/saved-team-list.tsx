@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Trash2, Upload } from "lucide-react";
+import { NotebookPen, Swords, Trash2, Upload } from "lucide-react";
 import { useTeamStore } from "@/store/team-store";
+import { teamLabel } from "@/lib/user/labels";
 import type { SavedTeamSummary } from "@/lib/user/teams";
 import type { CompetitiveSet, TeamSlot } from "@/types/domain";
+import { formatDate } from "@/lib/format";
 
 type StoredMember = {
   speciesId?: string;
@@ -100,14 +103,38 @@ export default function SavedTeamList({
           <article className="card card-pad saved-team" key={team.id}>
             <div className="saved-team-top">
               <div>
-                <strong>{titleCase(team.anchorPokemonId)} core</strong>
+                <strong>
+                  <Link
+                    className="saved-team-link"
+                    href={`/my-teams/${team.id}`}
+                  >
+                    {teamLabel(team)}
+                  </Link>
+                  {team.version > 1 && (
+                    <i className="version-flag">v{team.version}</i>
+                  )}
+                </strong>
                 <span className="header-meta">
-                  {new Date(team.createdAt).toLocaleDateString()} · {team.mode}{" "}
-                  · confidence {Math.round(team.confidence)}% · generator{" "}
+                  {formatDate(team.createdAt)} · {team.mode} · confidence{" "}
+                  {Math.round(team.confidence)}% · generator{" "}
                   {team.generatorVersion}
                 </span>
               </div>
               <div className="inline-actions">
+                <Link
+                  className="button-ghost"
+                  href={`/my-teams/${team.id}`}
+                  aria-label={`Open ${teamLabel(team)}`}
+                >
+                  <NotebookPen size={14} /> Open
+                </Link>
+                <Link
+                  className="button-ghost"
+                  href={`/arena?team=${team.id}`}
+                  aria-label={`Practise with ${teamLabel(team)}`}
+                >
+                  <Swords size={14} /> Practise
+                </Link>
                 <button className="button-ghost" onClick={() => load(team)}>
                   <Upload size={14} /> Load into builder
                 </button>
@@ -121,6 +148,7 @@ export default function SavedTeamList({
                 </button>
               </div>
             </div>
+            {team.notes && <p className="saved-team-notes">{team.notes}</p>}
             <div className="tag-list">
               {toSlots(team.team).map((slot) => (
                 <span className="tag" key={slot.speciesId}>

@@ -7,6 +7,7 @@ import {
   type GeneratedVgcTeam,
 } from "@/lib/recommendations/vgc-generator";
 import { buildGeneratedTeamRecord, isPersistable } from "@/lib/user/teams";
+import { teamLabel } from "@/lib/user/labels";
 import { preferencesSchema } from "@/lib/user/preferences";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -139,5 +140,87 @@ describe("stored preferences", () => {
         risk: "Consistent",
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("locker metadata on a saved team", () => {
+  it("stores the preferences a team was generated under", () => {
+    // Without this a saved team can only ever be re-explained under whatever
+    // settings are current, which is not the same team's reasoning.
+    const record = buildGeneratedTeamRecord(
+      USER_ID,
+      persistable(),
+      RULES_HASH,
+      {
+        preferences: {
+          playstyle: "Trick Room",
+          speedMode: "Trick Room",
+          risk: "Aggressive",
+        },
+      },
+    );
+    expect(record.team.preferences).toEqual({
+      playstyle: "Trick Room",
+      speedMode: "Trick Room",
+      risk: "Aggressive",
+    });
+  });
+
+  it("defaults to version 1 with no parent", () => {
+    const record = buildGeneratedTeamRecord(USER_ID, persistable(), RULES_HASH);
+    expect(record.team.version).toBe(1);
+    expect(record.team.parentTeamId).toBeUndefined();
+    expect(record.team.name).toBeUndefined();
+  });
+
+  it("carries a name, notes and lineage when saving a revision", () => {
+    const parentId = "33333333-3333-4333-8333-333333333333";
+    const record = buildGeneratedTeamRecord(
+      USER_ID,
+      persistable(),
+      RULES_HASH,
+      {
+        name: "Regional core",
+        notes: "Swapped the spread after round three.",
+        parentTeamId: parentId,
+        version: 4,
+      },
+    );
+    expect(record.team.name).toBe("Regional core");
+    expect(record.team.notes).toBe("Swapped the spread after round three.");
+    expect(record.team.parentTeamId).toBe(parentId);
+    expect(record.team.version).toBe(4);
+  });
+
+  it("still records the score breakdown and validation for a revision", () => {
+    // A revision is a new row precisely so the old one keeps its own evidence.
+    const record = buildGeneratedTeamRecord(
+      USER_ID,
+      persistable(),
+      RULES_HASH,
+      {
+        parentTeamId: "33333333-3333-4333-8333-333333333333",
+        version: 2,
+      },
+    );
+    expect(record.scores.length).toBeGreaterThan(0);
+    expect(record.validation.rulesHash).toBe(RULES_HASH);
+  });
+});
+
+describe("team labels", () => {
+  it("uses the player's name when there is one", () => {
+    expect(
+      teamLabel({ name: "Regional core", anchorPokemonId: "garchomp" }),
+    ).toBe("Regional core");
+  });
+
+  it("falls back to the anchor rather than showing an id", () => {
+    expect(teamLabel({ name: null, anchorPokemonId: "fluttermane" })).toBe(
+      "Fluttermane core",
+    );
+    expect(teamLabel({ name: "   ", anchorPokemonId: "garchomp" })).toBe(
+      "Garchomp core",
+    );
   });
 });

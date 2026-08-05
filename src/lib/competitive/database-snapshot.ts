@@ -24,34 +24,32 @@ import {
   SpeciesCompetitiveData,
 } from "./models";
 import { inferRoles } from "./roles";
+import { emptyEvs, parseSpread } from "./spreads";
 
+/**
+ * Snapshots are large (every legal species plus every option row above the
+ * usage floor), so the cache is bounded. Dataset ids are stable and a new import
+ * produces a new id, so evicting the least-recently-used entry only ever costs a
+ * rebuild, never correctness.
+ */
+const SNAPSHOT_CACHE_LIMIT = 3;
 const snapshotCache = new Map<string, CompetitiveSnapshot>();
 
-const emptyEvs: StatSpread = {
-  hp: 0,
-  atk: 0,
-  def: 0,
-  spa: 0,
-  spd: 0,
-  spe: 0,
-};
+function cacheSnapshot(datasetId: string, snapshot: CompetitiveSnapshot) {
+  snapshotCache.delete(datasetId);
+  snapshotCache.set(datasetId, snapshot);
+  while (snapshotCache.size > SNAPSHOT_CACHE_LIMIT) {
+    const oldest = snapshotCache.keys().next();
+    if (oldest.done) break;
+    snapshotCache.delete(oldest.value);
+  }
+}
 
-function parseSpread(value: string | undefined) {
-  const match = value?.match(
-    /^(.+?):\s*(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/,
-  );
-  if (!match) return undefined;
-  return {
-    nature: match[1],
-    evs: {
-      hp: Number(match[2]),
-      atk: Number(match[3]),
-      def: Number(match[4]),
-      spa: Number(match[5]),
-      spd: Number(match[6]),
-      spe: Number(match[7]),
-    } satisfies StatSpread,
-  };
+function readCachedSnapshot(datasetId: string) {
+  const cached = snapshotCache.get(datasetId);
+  // Re-inserting marks it as most recently used.
+  if (cached) cacheSnapshot(datasetId, cached);
+  return cached;
 }
 
 function profileFromRow(row: {
@@ -287,12 +285,16 @@ function coherentSets(
   });
 }
 
-export async function loadDatabaseSnapshot(
+type DatasetSelection = {
+  dataset: typeof competitiveDatasets.$inferSelect;
+  format: typeof formatTable.$inferSelect;
+};
+
+/** The newest ready dataset for a format — what the builder and generator want. */
+async function selectNewestDataset(
   formatId: string,
-): Promise<CompetitiveSnapshot | undefined> {
-  if (!process.env.DATABASE_URL) return undefined;
-  const db = database();
-  const [selected] = await db
+): Promise<DatasetSelection | undefined> {
+  const [selected] = await database()
     .select({ dataset: competitiveDatasets, format: formatTable })
     .from(competitiveDatasets)
     .innerJoin(formatTable, eq(competitiveDatasets.formatId, formatTable.id))
@@ -308,9 +310,27 @@ export async function loadDatabaseSnapshot(
       desc(competitiveDatasets.sampleSize),
     )
     .limit(1);
-  if (!selected) return undefined;
-  const cached = snapshotCache.get(selected.dataset.id);
-  if (cached) return cached;
+  return selected;
+}
+
+/** One exact dataset, whatever its status — what reproducing a saved team wants. */
+async function selectDatasetById(
+  datasetId: string,
+): Promise<DatasetSelection | undefined> {
+  const [selected] = await database()
+    .select({ dataset: competitiveDatasets, format: formatTable })
+    .from(competitiveDatasets)
+    .innerJoin(formatTable, eq(competitiveDatasets.formatId, formatTable.id))
+    .where(eq(competitiveDatasets.id, datasetId))
+    .limit(1);
+  return selected;
+}
+
+async function buildSnapshot(
+  selected: DatasetSelection,
+): Promise<CompetitiveSnapshot> {
+  const db = database();
+  const formatId = selected.format.id;
   const [profileRows, usageRows, rawOptions, teammateRows, threatRows] =
     await Promise.all([
       db
@@ -427,7 +447,7 @@ export async function loadDatabaseSnapshot(
     speciesClause: selected.format.speciesClause,
     itemClause: selected.format.itemClause,
     legalSpeciesIds: profiles.map((profile) => profile.speciesId),
-    datasetStatus: "ready",
+    datasetStatus: selected.dataset.status === "ready" ? "ready" : "fallback",
   };
   const snapshot: CompetitiveSnapshot = {
     schemaVersion: 1,
@@ -441,7 +461,7 @@ export async function loadDatabaseSnapshot(
         source: selected.dataset.source as "smogon-chaos",
         sourceUrl: selected.dataset.sourceUrl,
         importedAt: selected.dataset.importedAt.toISOString(),
-        status: "ready",
+        status: selected.dataset.status === "ready" ? "ready" : "failed",
       },
     ],
     profiles,
@@ -461,8 +481,38 @@ export async function loadDatabaseSnapshot(
       rawCount: Number((row.evidence as { rawCount?: number }).rawCount ?? 0),
     })),
   };
-  snapshotCache.set(selected.dataset.id, snapshot);
+  cacheSnapshot(selected.dataset.id, snapshot);
   return snapshot;
+}
+
+/**
+ * The newest ready dataset for a format. This is the right loader for building
+ * and generating, where "current evidence" is what you want.
+ */
+export async function loadDatabaseSnapshot(
+  formatId: string,
+): Promise<CompetitiveSnapshot | undefined> {
+  if (!process.env.DATABASE_URL) return undefined;
+  const selected = await selectNewestDataset(formatId);
+  if (!selected) return undefined;
+  return readCachedSnapshot(selected.dataset.id) ?? buildSnapshot(selected);
+}
+
+/**
+ * The exact dataset a saved artefact was built from, regardless of whether a
+ * newer import has since superseded it. Invariant 8 requires this: regenerating
+ * a playbook or replaying a battle against "the newest dataset" would silently
+ * swap the evidence underneath it.
+ */
+export async function loadSnapshotForDataset(
+  datasetId: string,
+): Promise<CompetitiveSnapshot | undefined> {
+  if (!process.env.DATABASE_URL) return undefined;
+  const cached = readCachedSnapshot(datasetId);
+  if (cached) return cached;
+  const selected = await selectDatasetById(datasetId);
+  if (!selected) return undefined;
+  return buildSnapshot(selected);
 }
 
 export async function listDatabaseFormats() {

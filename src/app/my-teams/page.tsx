@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import UserMenu from "@/components/auth/user-menu";
+import AppNav from "@/components/shell/app-nav";
 import SavedTeamList from "@/components/teams/saved-team-list";
 import { listGeneratedTeams } from "@/lib/user/teams";
 import { requireUser } from "@/server/session";
@@ -12,17 +12,7 @@ export default async function MyTeamsPage() {
   const teams = await listGeneratedTeams(user.id);
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <Link className="brand" href="/">
-          <span className="brand-mark">✦</span>
-          <span>
-            VGC <i>Forge</i>
-          </span>
-        </Link>
-        <div className="header-actions">
-          <UserMenu email={user.email} />
-        </div>
-      </header>
+      <AppNav email={user.email} />
       <main className="builder-wrap">
         <div className="page-intro">
           <div>
